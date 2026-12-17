@@ -2,7 +2,7 @@ name: Update data & deploy
 
 on:
   schedule:
-    - cron: "*/10 * * * *"   # every 10 min (GitHub may delay scheduled runs a few minutes)
+    - cron: "3-59/10 * * * *"   # every 10 min (GitHub may delay scheduled runs a few minutes)
   push:
     branches: [main]
   workflow_dispatch:
