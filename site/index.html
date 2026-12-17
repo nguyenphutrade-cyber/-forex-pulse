@@ -27,12 +27,13 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;fl
 <div class="card"><div class="label">Tin ảnh hưởng cao ≤ 60 phút</div><div class="value" id="upcoming">—</div><div class="sub">Từ lịch kinh tế kết nối</div></div>
 </div>
 <div class="layout"><main>
-<section class="card brief"><div class="title"><h2>🧭 Bản tin phân tích XAUUSD tự động</h2><div class="tools"><button class="btn" id="copy">📋 Sao chép bản tin</button></div></div><div id="brief"><div class="empty">Đang tổng hợp dữ liệu…</div></div></section>
+<section class="card"><div class="title"><h2>📅 Lịch kinh tế</h2><span class="tag">Mỹ · Giờ Việt Nam</span></div><div id="calendar"><div class="empty">Đang tải lịch…</div></div></section>
+<section class="card brief" style="margin-top:14px"><div class="title"><h2>🧭 Bản tin phân tích XAUUSD tự động</h2><div class="tools"><button class="btn" id="copy">📋 Sao chép bản tin</button></div></div><div id="brief"><div class="empty">Đang tổng hợp dữ liệu…</div></div></section>
 <section class="card" style="margin-top:14px"><div class="title"><h2>📡 Tin Forex mới nhất</h2><span class="tag">USD · XAUUSD</span></div><div class="tabs"><button class="tab active" data-filter="all">Tất cả</button><button class="tab" data-filter="gold">Vàng</button><button class="tab" data-filter="usd">USD / Fed</button></div><div id="news"><div class="empty">Đang tải tin…</div></div></section>
 <section class="card" style="margin-top:14px"><div class="title"><h2>🧠 Bộ lọc giao dịch tham khảo</h2><span class="tag">Không phải tín hiệu lệnh</span></div><div class="signal"><span class="dot"></span><div><strong>ADX + Bollinger · quy tắc theo dõi</strong><div class="sub">Khi tích hợp dữ liệu nến MT5: chỉ xác nhận pha ADX tăng bằng nến đã đóng (ADX[1] &gt; ADX[2] &gt; ADX[3]); không dùng tick đang chạy để xác nhận.</div></div></div></section>
 </main><aside>
-<section class="card"><div class="title"><h2>📅 Lịch kinh tế</h2><span class="tag">Mỹ · Giờ Việt Nam</span></div><div id="calendar"><div class="empty">Đang tải lịch…</div></div></section>
-<section class="card" style="margin-top:14px"><div class="title"><h2>🔔 Chuông thông báo vàng</h2><span class="tag">Lưu trên máy</span></div>
+
+<section class="card"><div class="title"><h2>🔔 Chuông thông báo vàng</h2><span class="tag">Lưu trên máy</span></div>
 <div class="item"><div><strong>💰 Biến động giá</strong><small>Vàng chạy ±0,5% từ lần báo trước, phá mốc 25 USD, vượt đỉnh/thủng đáy ngày</small></div><span class="impact low">BẬT</span></div>
 <div class="item"><div><strong>📰 Tin vàng mới</strong><small>Tin có từ khóa gold, XAU, bullion, Fed, lợi suất liên quan vàng</small></div><span class="impact low">BẬT</span></div>
 <div class="item"><div><strong>📅 Lịch tin Mỹ</strong><small>Nhắc trước 60 và 15 phút với tin mức Cao/Trung bình</small></div><span class="impact low">BẬT</span></div>
