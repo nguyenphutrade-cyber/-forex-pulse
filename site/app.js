@@ -16,6 +16,7 @@ const vnLong = (ts) => {
   return `${wd[day]}, ${d.toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' })} – ${hm(ts)} (giờ Việt Nam)`;
 };
 const impactClass = (s) => { s = String(s || '').toLowerCase(); return s.includes('high') || s === '3' ? 'high' : s.includes('medium') || s === '2' ? 'medium' : 'low'; };
+const en = (n) => `${n.headline_en || n.headline || ''} ${n.summary_en || n.summary || ''}`;
 const sign = (n, d = 2) => (n >= 0 ? '+' : '') + fmt(n, d);
 async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw Error(j.error || 'API error'); return j; }
 
@@ -72,7 +73,7 @@ function newsTone() {
   const hawk = /(rate hike|hawkish|hike rates|dollar (rises|gains|strengthens|jumps)|yields? (rise|climb|jump|surge)|strong (jobs|data)|hot inflation|gold (falls|drops|slides|slumps|retreats))/i;
   const dove = /(rate cut|dovish|cut rates|dollar (falls|slips|weakens|drops)|yields? (fall|drop|slide|ease)|weak (jobs|data)|safe.haven|gold (rises|gains|climbs|jumps|rallies))/i;
   let h = 0, d = 0;
-  for (const n of S.news.slice(0, 40)) { const t = `${n.headline} ${n.summary}`; if (hawk.test(t)) h++; if (dove.test(t)) d++; }
+  for (const n of S.news.slice(0, 40)) { const t = en(n); if (hawk.test(t)) h++; if (dove.test(t)) d++; }
   return { hawk: h, dove: d, total: h + d, score: d - h };
 }
 
@@ -102,7 +103,7 @@ function todaysEvents() {
 }
 
 function headlines() {
-  return S.news.filter((n) => /gold|xau|bullion|fed|dollar|treasury|yield|inflation|powell/i.test(`${n.headline} ${n.summary}`)).slice(0, 4);
+  return S.news.filter((n) => /gold|xau|bullion|fed|dollar|treasury|yield|inflation|powell/i.test(en(n))).slice(0, 4);
 }
 
 function buildBrief() {
@@ -182,8 +183,8 @@ function renderMarket() {
 }
 
 function renderNews() {
-  const list = S.news.filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(`${n.headline || ''} ${n.summary || ''}`));
-  $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p><div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin phù hợp từ nguồn đang kết nối.</div>';
+  const list = S.news.filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(en(n)));
+  $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p>${n.headline_en && n.headline_en !== n.headline ? `<div class="source">🇬🇧 ${esc(n.headline_en)}</div>` : ''}<div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin phù hợp từ nguồn đang kết nối.</div>';
 }
 
 function renderCalendar() {
@@ -217,7 +218,7 @@ function renderInbox() {
   $('pushBtn').textContent = !('Notification' in window) ? 'Máy chưa hỗ trợ báo đẩy' : Notification.permission === 'granted' ? '✓ Đã bật báo trên máy' : 'Bật báo trên máy';
 }
 
-const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b/i;
+const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b|vàng/i;
 function checkAlerts() {
   const now = Date.now(), g = S.market?.gold;
   // 1) Price alerts
@@ -241,7 +242,7 @@ function checkAlerts() {
     astate.hi = Math.max(astate.hi ?? p, g.high ?? p, p); astate.lo = Math.min(astate.lo ?? p, g.low ?? p, p);
   }
   // 2) Gold news (first visit: keep the latest 5 as already read, no popup)
-  S.news.filter((n) => GOLD_RE.test(`${n.headline} ${n.summary}`)).slice(0, firstRun ? 5 : 15).forEach((n) => {
+  S.news.filter((n) => GOLD_RE.test(en(n))).slice(0, firstRun ? 5 : 15).forEach((n) => {
     if (n.datetime && now - n.datetime * 1000 > 36 * 3600e3) return;
     pushNote('nw_' + (n.url || n.headline), 'news', n.headline, `${n.source || ''}${n.summary ? ' · ' + n.summary.slice(0, 140) : ''}`, n.url, { ts: n.datetime ? n.datetime * 1000 : now, silent: firstRun });
   });

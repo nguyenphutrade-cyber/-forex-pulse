@@ -30,6 +30,8 @@ jobs:
           node-version: 22
       - name: Fetch market data
         run: node scripts/fetch-data.mjs site/data
+        env:
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
       - name: Cache-bust app.js
         run: sed -i "s/__VERSION__/${GITHUB_SHA::7}/" site/index.html
       - uses: actions/configure-pages@v5

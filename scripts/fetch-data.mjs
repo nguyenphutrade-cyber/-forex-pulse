@@ -92,6 +92,37 @@ async function news() {
   return { news: list, providers: status };
 }
 
+// ---------- Translation EN → VI (Google Translate public endpoint, no key) ----------
+// Reuses translations from the currently published news.json so each headline is translated once.
+const SITE = process.env.SITE_URL || "";
+async function translate(text) {
+  const u = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=vi&dt=t&q=${encodeURIComponent(text)}`;
+  const j = await get(u);
+  return (j[0] || []).map((x) => x[0]).join("");
+}
+async function translateNews(list) {
+  let prev = {};
+  if (SITE) { try { const old = await get(`${SITE.replace(/\/$/, "")}/data/news.json?t=${Date.now()}`); for (const n of old.news || []) if (n.headline_en) prev[n.url || n.headline_en] = n; } catch { /* first deploy */ } }
+  let done = 0, reused = 0, failed = 0;
+  const queue = [...list];
+  const worker = async () => {
+    for (let n; (n = queue.shift()); ) {
+      n.headline_en = n.headline; n.summary_en = n.summary;
+      const old = prev[n.url || n.headline];
+      if (old && old.headline_en === n.headline && old.headline !== old.headline_en) { n.headline = old.headline; n.summary = old.summary; reused++; continue; }
+      try {
+        const SEP = "\n|||\n";
+        const out = await translate(n.summary ? `${n.headline}${SEP}${n.summary}` : n.headline);
+        const [h, ...rest] = out.split(/\s*\|\|\|\s*/);
+        if (h && h.trim()) { n.headline = h.trim(); if (n.summary) n.summary = rest.join(" ").trim() || n.summary; done++; }
+      } catch { failed++; }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  return `translated ${done}, reused ${reused}, failed ${failed}`;
+}
+
 // ---------- run ----------
 const settle = async (fn) => { try { return { ok: true, v: await fn() }; } catch (e) { return { ok: false, e: e.message }; } };
 const [g, d, y, c, n] = await Promise.all([settle(gold), settle(() => yahoo("DX-Y.NYB")), settle(() => yahoo("^TNX")), settle(calendar), settle(news)]);
@@ -105,6 +136,8 @@ if (y.ok) {
   market.yield10y = { value: v, prev: p, changeBp: p != null ? Math.round((v - p) * 100) : null, date: new Date(y.v.time || Date.now()).toISOString().slice(0, 10), source: "CBOE ^TNX (Yahoo Finance)" };
 }
 market.providers.yield10y = y.ok ? "ok" : y.e;
+
+if (n.ok && n.v.news.length) { try { n.v.providers.translate = await translateNews(n.v.news); } catch (e) { n.v.providers.translate = e.message; } }
 
 await mkdir(OUT, { recursive: true });
 await writeFile(`${OUT}/market.json`, JSON.stringify(market));
