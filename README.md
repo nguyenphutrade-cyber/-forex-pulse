@@ -15,7 +15,7 @@ Trang tin thị trường Forex/vàng tự động, chạy hoàn toàn miễn ph
 | DXY | Yahoo Finance DX-Y.NYB |
 | Lợi suất Mỹ 10 năm | Yahoo Finance ^TNX |
 | Lịch kinh tế Mỹ | Forex Factory weekly JSON feed |
-| Tin tức | RSS: FXStreet, Investing.com, ForexLive |
+| Tin tức | RSS: Investing.com, ForexLive |
 
 ## Quy tắc đánh giá
 Mỗi yếu tố cho điểm −1 (bất lợi cho vàng), 0, +1: DXY thay đổi > ±0,15%; lợi suất 10 năm > ±3 bp; giá vàng > ±0,5%; sắc thái tin tức (từ khóa). Tổng ≤ −2: BẤT LỢI CHO VÀNG; ≥ +2: THUẬN LỢI.

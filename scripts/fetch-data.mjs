@@ -65,8 +65,6 @@ async function calendar() {
 
 // ---------- News (RSS, no key) ----------
 const FEEDS = [
-  ["FXStreet", "https://www.fxstreet.com/rss/news"],
-  ["FXStreet Analysis", "https://www.fxstreet.com/rss/analysis"],
   ["Investing.com", "https://www.investing.com/rss/news_1.rss"],
   ["Investing.com Commodities", "https://www.investing.com/rss/news_11.rss"],
   ["ForexLive", "https://www.forexlive.com/feed/news"],
