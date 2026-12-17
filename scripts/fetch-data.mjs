@@ -1,0 +1,116 @@
+// Fetches market data from free, key-less sources and writes JSON files for the static site.
+// Runs on GitHub Actions every ~10 minutes. Node 20+, no dependencies.
+import { writeFile, mkdir } from "node:fs/promises";
+
+const OUT = process.argv[2] || "site/data";
+const UA = { "User-Agent": "Mozilla/5.0 (compatible; forex-pulse/1.0; +https://github.com)" };
+
+async function get(url, type = "json", tries = 2) {
+  let err;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 15000);
+      const r = await fetch(url, { headers: UA, signal: ctl.signal }); clearTimeout(t);
+      if (!r.ok) throw Error(`HTTP ${r.status}`);
+      return type === "json" ? await r.json() : await r.text();
+    } catch (e) { err = e; await new Promise((s) => setTimeout(s, 1500)); }
+  }
+  throw Error(`${url.split("?")[0]}: ${err.message}`);
+}
+
+// ---------- Yahoo Finance chart (indices, futures, yields) ----------
+async function yahoo(symbol) {
+  let j;
+  for (const host of ["query1", "query2"]) {
+    try { j = await get(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`); break; } catch (e) { if (host === "query2") throw e; }
+  }
+  const r = j.chart.result[0], m = r.meta, q = r.indicators.quote[0];
+  const closes = (q.close || []).map((v, i) => ({ v, t: r.timestamp[i] })).filter((x) => x.v != null);
+  const price = m.regularMarketPrice ?? closes.at(-1)?.v;
+  // previous session close = last daily close whose bar is before the current session
+  const prev = closes.length >= 2 ? closes.at(-2).v : m.chartPreviousClose;
+  return {
+    price, prevClose: prev, changePct: prev ? ((price - prev) / prev) * 100 : null,
+    high: m.regularMarketDayHigh ?? null, low: m.regularMarketDayLow ?? null,
+    time: (m.regularMarketTime || 0) * 1000,
+  };
+}
+
+// ---------- Gold spot ----------
+async function gold() {
+  const spot = await get("https://api.gold-api.com/price/XAU");
+  let fut = null; try { fut = await yahoo("GC=F"); } catch { /* optional */ }
+  const out = { price: spot.price, source: "gold-api.com (spot)", timestamp: Date.parse(spot.updatedAt) || Date.now(), prevClose: null, changePct: null, high: null, low: null };
+  if (fut?.price) {
+    // Futures trade at a premium to spot. Shift futures levels by the current basis to estimate spot levels.
+    const basis = spot.price - fut.price;
+    out.prevClose = fut.prevClose != null ? fut.prevClose + basis : null;
+    out.high = fut.high != null ? Math.max(fut.high + basis, spot.price) : null;
+    out.low = fut.low != null ? Math.min(fut.low + basis, spot.price) : null;
+    out.changePct = out.prevClose ? ((spot.price - out.prevClose) / out.prevClose) * 100 : null;
+    out.levelsNote = "Đỉnh/đáy ngày ước tính từ hợp đồng vàng tương lai (GC=F) đã trừ chênh lệch với giá spot.";
+  }
+  return out;
+}
+
+// ---------- Economic calendar (Forex Factory weekly feed) ----------
+async function calendar() {
+  const j = await get("https://nfs.faireconomy.media/ff_calendar_thisweek.json");
+  const events = j
+    .filter((e) => e.country === "USD" && e.impact !== "Holiday")
+    .map((e) => ({ event: e.title, country: e.country, impact: e.impact, estimate: e.forecast || null, prev: e.previous || null, actual: e.actual || null, ts: Date.parse(e.date) }))
+    .filter((e) => Number.isFinite(e.ts)).sort((a, b) => a.ts - b.ts);
+  return { source: "Forex Factory (lịch tuần)", events };
+}
+
+// ---------- News (RSS, no key) ----------
+const FEEDS = [
+  ["FXStreet", "https://www.fxstreet.com/rss/news"],
+  ["FXStreet Analysis", "https://www.fxstreet.com/rss/analysis"],
+  ["Investing.com", "https://www.investing.com/rss/news_1.rss"],
+  ["Investing.com Commodities", "https://www.investing.com/rss/news_11.rss"],
+  ["ForexLive", "https://www.forexlive.com/feed/news"],
+];
+const decode = (s) => String(s || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ")
+  .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)).replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+const tag = (x, t) => (x.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`, "i")) || [])[1];
+async function news() {
+  const all = [], status = {};
+  await Promise.all(FEEDS.map(async ([name, url]) => {
+    try {
+      const xml = await get(url, "text");
+      const items = xml.match(/<item[\s\S]*?<\/item>/gi) || [];
+      for (const it of items.slice(0, 30)) {
+        const headline = decode(tag(it, "title")); if (!headline) continue;
+        const ts = Date.parse(decode(tag(it, "pubDate")) || decode(tag(it, "dc:date")));
+        all.push({ headline, summary: decode(tag(it, "description")).slice(0, 300), source: name.replace(/ (Analysis|Commodities)$/, ""), url: decode(tag(it, "link")), datetime: Number.isFinite(ts) ? Math.floor(ts / 1000) : null });
+      }
+      status[name] = `ok (${items.length})`;
+    } catch (e) { status[name] = e.message; }
+  }));
+  const seen = new Set();
+  const list = all.filter((n) => { const k = n.headline.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+    .sort((a, b) => (b.datetime || 0) - (a.datetime || 0)).slice(0, 60);
+  return { news: list, providers: status };
+}
+
+// ---------- run ----------
+const settle = async (fn) => { try { return { ok: true, v: await fn() }; } catch (e) { return { ok: false, e: e.message }; } };
+const [g, d, y, c, n] = await Promise.all([settle(gold), settle(() => yahoo("DX-Y.NYB")), settle(() => yahoo("^TNX")), settle(calendar), settle(news)]);
+
+const market = { fetchedAt: Date.now(), gold: g.ok ? g.v : null, dxy: null, yield10y: null, providers: {} };
+market.providers.gold = g.ok ? "ok" : g.e;
+if (d.ok) market.dxy = { ...d.v, source: "ICE DXY (Yahoo Finance)" }; market.providers.dxy = d.ok ? "ok" : d.e;
+if (y.ok) {
+  const k = y.v.price > 20 ? 10 : 1; // older Yahoo feeds quote ^TNX x10
+  const v = y.v.price / k, p = y.v.prevClose != null ? y.v.prevClose / k : null;
+  market.yield10y = { value: v, prev: p, changeBp: p != null ? Math.round((v - p) * 100) : null, date: new Date(y.v.time || Date.now()).toISOString().slice(0, 10), source: "CBOE ^TNX (Yahoo Finance)" };
+}
+market.providers.yield10y = y.ok ? "ok" : y.e;
+
+await mkdir(OUT, { recursive: true });
+await writeFile(`${OUT}/market.json`, JSON.stringify(market));
+await writeFile(`${OUT}/calendar.json`, JSON.stringify(c.ok ? c.v : { error: c.e, events: [] }));
+await writeFile(`${OUT}/news.json`, JSON.stringify(n.ok ? n.v : { error: n.e, news: [] }));
+console.log(JSON.stringify({ market: market.providers, calendar: c.ok ? `${c.v.events.length} events` : c.e, news: n.ok ? n.v.providers : n.e }, null, 2));
+if (!g.ok && !d.ok && !c.ok && !(n.ok && n.v.news.length)) process.exit(1);

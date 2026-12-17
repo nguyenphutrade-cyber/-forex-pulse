@@ -1,0 +1,243 @@
+// Forex Pulse — client. Reads data/*.json (built by GitHub Actions) and builds a rule-based XAUUSD bulletin.
+const $ = (id) => document.getElementById(id);
+const TZ = 'Asia/Ho_Chi_Minh';
+const S = { market: null, dxy: null, news: [], calendar: [], calSource: '' };
+let filter = 'all';
+
+// ---------- helpers ----------
+const fmt = (v, d = 2) => { const n = Number(v); return Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'; };
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = (s) => { try { const u = new URL(s); return ['http:', 'https:'].includes(u.protocol) ? u.href : '#'; } catch { return '#'; } };
+const hm = (ts) => new Date(ts).toLocaleTimeString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+const vnDate = (ts) => new Date(ts).toLocaleDateString('en-CA', { timeZone: TZ }); // YYYY-MM-DD
+const vnLong = (ts) => {
+  const d = new Date(ts), wd = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const day = new Date(d.toLocaleString('en-US', { timeZone: TZ })).getDay();
+  return `${wd[day]}, ${d.toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' })} – ${hm(ts)} (giờ Việt Nam)`;
+};
+const impactClass = (s) => { s = String(s || '').toLowerCase(); return s.includes('high') || s === '3' ? 'high' : s.includes('medium') || s === '2' ? 'medium' : 'low'; };
+const sign = (n, d = 2) => (n >= 0 ? '+' : '') + fmt(n, d);
+async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw Error(j.error || 'API error'); return j; }
+
+function clock() { $('clock').textContent = new Date().toLocaleTimeString('vi-VN', { timeZone: TZ, hour12: false }); }
+clock(); setInterval(clock, 1000);
+
+// ---------- event playbook: how a US release usually moves USD, and so gold ----------
+// dir = +1: actual above forecast is USD-positive (gold-negative). dir = -1: inverted (e.g. jobless claims).
+const PLAYBOOK = [
+  [/unemployment claims|jobless claims/i, -1, 'Đơn trợ cấp thất nghiệp'],
+  [/unemployment rate/i, -1, 'Tỷ lệ thất nghiệp'],
+  [/non-farm|nonfarm|nfp/i, 1, 'Bảng lương phi nông nghiệp'],
+  [/adp/i, 1, 'Việc làm ADP'],
+  [/cpi|consumer price/i, 1, 'Lạm phát CPI'],
+  [/ppi|producer price/i, 1, 'Giá sản xuất PPI'],
+  [/pce/i, 1, 'Lạm phát PCE'],
+  [/retail sales/i, 1, 'Doanh số bán lẻ'],
+  [/gdp/i, 1, 'GDP'],
+  [/ism|pmi/i, 1, 'Chỉ số PMI/ISM'],
+  [/philly|philadelphia|empire state/i, 1, 'Chỉ số sản xuất khu vực'],
+  [/building permits|housing starts|home sales/i, 1, 'Dữ liệu nhà ở'],
+  [/durable goods/i, 1, 'Đơn hàng lâu bền'],
+  [/consumer sentiment|consumer confidence/i, 1, 'Niềm tin tiêu dùng'],
+  [/jolts|job openings/i, 1, 'Việc làm JOLTS'],
+  [/federal funds|fomc|fed chair|powell|fed .*speaks/i, 0, 'Fed / FOMC'],
+];
+const playbook = (name) => PLAYBOOK.find(([re]) => re.test(name || ''));
+
+// ---------- analysis ----------
+function factorRows() {
+  const g = S.market?.gold, y = S.market?.yield10y, d = S.dxy?.dxy;
+  const rows = []; let score = 0, counted = 0;
+  if (d && Number.isFinite(d.changePct)) {
+    const c = d.changePct, s = c > 0.15 ? -1 : c < -0.15 ? 1 : 0; score += s; counted++;
+    rows.push(['DXY ' + fmt(d.price, 2) + ` (${sign(c)}%)`, s < 0 ? 'USD tăng' : s > 0 ? 'USD giảm' : 'USD đi ngang', s]);
+  } else rows.push(['DXY', 'Chưa có dữ liệu', null]);
+  if (y && Number.isFinite(y.changeBp)) {
+    const b = y.changeBp, s = b >= 3 ? -1 : b <= -3 ? 1 : 0; score += s; counted++;
+    rows.push([`Lợi suất Mỹ 10 năm ${fmt(y.value, 2)}% (${b >= 0 ? '+' : ''}${b} bp)`, s < 0 ? 'Lợi suất tăng' : s > 0 ? 'Lợi suất giảm' : 'Ít thay đổi', s]);
+  } else rows.push(['Lợi suất Mỹ 10 năm', 'Chưa có dữ liệu', null]);
+  if (g && Number.isFinite(g.changePct)) {
+    const c = g.changePct, s = c <= -0.5 ? -1 : c >= 0.5 ? 1 : 0; score += s; counted++;
+    rows.push([`Đà giá vàng (${sign(c)}% so với đóng cửa trước)`, s < 0 ? 'Áp lực bán' : s > 0 ? 'Lực mua' : 'Tích lũy', s]);
+  } else rows.push(['Đà giá vàng', 'Chưa có dữ liệu', null]);
+  const t = newsTone();
+  if (t.total) {
+    const s = t.score <= -2 ? -1 : t.score >= 2 ? 1 : 0; score += s; counted++;
+    rows.push([`Sắc thái tin tức (${t.hawk} tin USD/lợi suất mạnh · ${t.dove} tin hỗ trợ vàng)`, s < 0 ? 'Nghiêng diều hâu' : s > 0 ? 'Nghiêng bồ câu' : 'Trung tính', s]);
+  }
+  return { rows, score, counted };
+}
+
+function newsTone() {
+  const hawk = /(rate hike|hawkish|hike rates|dollar (rises|gains|strengthens|jumps)|yields? (rise|climb|jump|surge)|strong (jobs|data)|hot inflation|gold (falls|drops|slides|slumps|retreats))/i;
+  const dove = /(rate cut|dovish|cut rates|dollar (falls|slips|weakens|drops)|yields? (fall|drop|slide|ease)|weak (jobs|data)|safe.haven|gold (rises|gains|climbs|jumps|rallies))/i;
+  let h = 0, d = 0;
+  for (const n of S.news.slice(0, 40)) { const t = `${n.headline} ${n.summary}`; if (hawk.test(t)) h++; if (dove.test(t)) d++; }
+  return { hawk: h, dove: d, total: h + d, score: d - h };
+}
+
+function verdict(score, counted) {
+  if (!counted) return ['CHƯA ĐỦ DỮ LIỆU', 'neu'];
+  if (score <= -2) return ['BẤT LỢI CHO VÀNG', 'bear'];
+  if (score === -1) return ['NGHIÊNG GIẢM', 'bear'];
+  if (score === 0) return ['TRUNG TÍNH / HAI CHIỀU', 'neu'];
+  if (score === 1) return ['NGHIÊNG TĂNG', 'bull'];
+  return ['THUẬN LỢI CHO VÀNG', 'bull'];
+}
+
+function levels() {
+  const g = S.market?.gold; if (!g?.price) return [];
+  const out = [];
+  if (g.low) out.push(['Hỗ trợ trong phiên (đáy ngày)', g.low]);
+  if (g.high) out.push(['Kháng cự trong phiên (đỉnh ngày)', g.high]);
+  if (g.prevClose) out.push(['Giá đóng cửa phiên trước', g.prevClose]);
+  const step = 10, below = Math.floor(g.price / step) * step, above = below + step;
+  out.push(['Mốc tròn gần nhất bên dưới', below], ['Mốc tròn gần nhất bên trên', above]);
+  return out;
+}
+
+function todaysEvents() {
+  const today = vnDate(Date.now());
+  return S.calendar.filter((e) => vnDate(e.ts) === today && impactClass(e.impact) !== 'low');
+}
+
+function headlines() {
+  return S.news.filter((n) => /gold|xau|bullion|fed|dollar|treasury|yield|inflation|powell/i.test(`${n.headline} ${n.summary}`)).slice(0, 4);
+}
+
+function buildBrief() {
+  const now = Date.now(), g = S.market?.gold, d = S.dxy?.dxy, y = S.market?.yield10y;
+  const { rows, score, counted } = factorRows();
+  const [vText, vCls] = verdict(score, counted);
+  const ev = todaysEvents(), hl = headlines(), lv = levels();
+  const highEv = ev.filter((e) => impactClass(e.impact) === 'high');
+  const evTimes = [...new Set(highEv.map((e) => hm(e.ts)))];
+
+  // --- HTML ---
+  const tone = (s) => (s == null ? '' : s < 0 ? '<span class="neg">🔴 Bất lợi</span>' : s > 0 ? '<span class="pos">🟢 Hỗ trợ</span>' : '<span class="mid">🟠 Trung tính</span>');
+  let h = `<div class="sub">${esc(vnLong(now))}</div>`;
+  h += `<h3>1. Tổng quan thị trường</h3><ul>`;
+  h += `<li>XAUUSD: <b>${g?.price ? fmt(g.price, 2) : '—'}</b> USD/oz${g?.changePct != null ? ` (${sign(g.changePct)}%)` : ''}${g?.low ? ` · Biên ngày ${fmt(g.low, 2)} – ${fmt(g.high, 2)}` : ''}</li>`;
+  h += `<li>DXY: <b>${d ? fmt(d.price, 2) : '—'}</b>${d?.changePct != null ? ` (${sign(d.changePct)}%)` : ''}</li>`;
+  h += `<li>Lợi suất Mỹ 10 năm: <b>${y ? fmt(y.value, 2) + '%' : '—'}</b>${y?.changeBp != null ? ` (${y.changeBp >= 0 ? '+' : ''}${y.changeBp} bp so với phiên trước)` : ''}</li>`;
+  h += `</ul>`;
+  if (hl.length) h += `<h3>Tin nổi bật</h3><ul>${hl.map((n) => `<li>${esc(n.headline)} <span class="source">· ${esc(n.source || '')}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">nguồn ↗</a>` : ''}</span></li>`).join('')}</ul>`;
+
+  h += `<h3>2. Lịch kinh tế hôm nay (Mỹ, giờ VN)</h3>`;
+  h += ev.length ? `<table class="f"><tr><th>Giờ</th><th>Sự kiện</th><th>Mức độ</th><th>Dự báo / Trước</th></tr>${ev.map((e) => `<tr><td>${hm(e.ts)}</td><td>${esc(e.event)}</td><td>${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}</td><td>${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}</td></tr>`).join('')}</table>` : `<div class="empty">Không có sự kiện Mỹ mức cao/trung bình hôm nay trong lịch đã kết nối.</div>`;
+
+  h += `<h3>3. Phân tích tác động đến XAUUSD</h3><table class="f"><tr><th>Yếu tố</th><th>Trạng thái</th><th>Tác động lên vàng</th></tr>${rows.map(([a, b, s]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${tone(s)}</td></tr>`).join('')}</table>`;
+  const pbs = [...new Map(ev.map((e) => [playbook(e.event)?.[2], playbook(e.event)]).filter(([k]) => k)).values()];
+  if (pbs.length) h += `<ul>${pbs.map(([, dir, name]) => dir === 0 ? `<li>${esc(name)}: giọng điệu diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ vàng.</li>` : dir > 0 ? `<li>${esc(name)} cao hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; thấp hơn → <span class="pos">hỗ trợ</span> vàng.</li>` : `<li>${esc(name)} thấp hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; cao hơn → <span class="pos">hỗ trợ</span> vàng.</li>`).join('')}</ul>`;
+
+  const evNote = evTimes.length ? ` sau dữ liệu lúc ${evTimes.join(', ')}` : '';
+  h += `<h3>4. Kịch bản giao dịch vàng</h3><ul>
+    <li><b>Kịch bản giảm:</b> USD và lợi suất tiếp tục tăng${evNote}, vàng khó phục hồi${lv[0] ? `; theo dõi phản ứng tại ${fmt(lv[0][1], 2)}` : ''}.</li>
+    <li><b>Kịch bản hồi phục:</b> Dữ liệu Mỹ yếu hơn dự báo, USD suy yếu và lợi suất giảm${lv[1] ? `; vùng cản ${fmt(lv[1][1], 2)}` : ''}.</li>
+    <li><b>Kịch bản nhiễu:</b> Dữ liệu trái chiều, vàng biến động hai chiều; tránh vào lệnh sát giờ tin.</li></ul>`;
+  h += `<div class="signal"><span class="dot"></span><div><strong>EA ADX + Bollinger</strong><div class="sub">Giữ nguyên nguyên tắc xác nhận ADX tăng trên nến đã đóng (ADX[1] &gt; ADX[2] &gt; ADX[3]); không vào lệnh chỉ vì ADX vẫn trên 25 nhưng đang giảm.</div></div></div>`;
+
+  h += `<h3>5. Đánh giá nhanh</h3><div class="verdict ${vCls}">Xu hướng nền ngắn hạn: ${vText}</div>`;
+  if (lv.length) h += `<ul>${lv.map(([k, v]) => `<li>${esc(k)}: ${fmt(v, 2)}</li>`).join('')}</ul>`;
+  h += `<div class="sub">Đánh giá dựa trên quy tắc cố định (DXY, lợi suất, đà giá, sắc thái tin). Kiểm tra lại giá trực tiếp trên MT5 trước khi sử dụng. Không phải khuyến nghị đầu tư.</div>`;
+  $('brief').innerHTML = h;
+
+  // --- plain text for copy / Telegram / Zalo ---
+  const L = [];
+  L.push('FOREX PULSE – BẢN TIN THỊ TRƯỜNG', vnLong(now), '');
+  L.push('1. Tổng quan');
+  L.push(`- XAUUSD: ${g?.price ? fmt(g.price, 2) : '—'} USD/oz${g?.changePct != null ? ` (${sign(g.changePct)}%)` : ''}`);
+  L.push(`- DXY: ${d ? fmt(d.price, 2) : '—'}${d?.changePct != null ? ` (${sign(d.changePct)}%)` : ''}`);
+  L.push(`- US10Y: ${y ? fmt(y.value, 2) + '%' : '—'}${y?.changeBp != null ? ` (${y.changeBp >= 0 ? '+' : ''}${y.changeBp} bp)` : ''}`);
+  hl.forEach((n) => L.push(`- ${n.headline} (${n.source || ''})`));
+  L.push('', '2. Lịch kinh tế hôm nay (giờ VN)');
+  ev.length ? ev.forEach((e) => L.push(`${hm(e.ts)}  ${e.event}  ${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}`)) : L.push('Không có sự kiện Mỹ quan trọng.');
+  L.push('', '3. Tác động đến XAUUSD');
+  rows.forEach(([a, b, s]) => L.push(`- ${a}: ${b} → ${s == null ? '—' : s < 0 ? '🔴 Bất lợi' : s > 0 ? '🟢 Hỗ trợ' : '🟠 Trung tính'}`));
+  L.push('', '4. Kịch bản', `- Giảm: USD và lợi suất tiếp tục tăng${evNote}.`, '- Hồi phục: dữ liệu Mỹ yếu, USD và lợi suất giảm.', '- Nhiễu: dữ liệu trái chiều, biến động hai chiều.');
+  L.push('EA ADX + Bollinger: chỉ xác nhận ADX tăng trên nến đã đóng.');
+  L.push('', `5. Đánh giá nhanh: ${vText}`);
+  lv.forEach(([k, v]) => L.push(`- ${k}: ${fmt(v, 2)}`));
+  L.push('', 'Lưu ý: Bản tin tự động, không phải khuyến nghị đầu tư. Kiểm tra giá trên MT5.');
+  S.briefText = L.join('\n');
+}
+
+// ---------- renderers ----------
+function renderMarket() {
+  const g = S.market?.gold, y = S.market?.yield10y, d = S.dxy?.dxy;
+  if (g?.price) {
+    $('gold').textContent = fmt(g.price, 2);
+    $('goldchg').textContent = g.changePct != null ? `${g.changePct >= 0 ? '▲' : '▼'} ${fmt(Math.abs(g.changePct), 2)}%` : 'Giá spot';
+    $('goldchg').className = 'change ' + (g.changePct >= 0 ? 'up' : 'down');
+  } else if (S.market?.providers?.gold) $('goldchg').textContent = 'Lỗi nguồn giá';
+  if (d?.price) {
+    $('dxy').textContent = fmt(d.price, 2);
+    $('dxychg').textContent = (d.changePct != null ? `${d.changePct >= 0 ? '▲' : '▼'} ${fmt(Math.abs(d.changePct), 2)}% · ` : '') + 'ICE DXY';
+    $('dxychg').className = 'change ' + (d.changePct >= 0 ? 'up' : 'down');
+  }
+  if (y?.value) {
+    $('yield').textContent = fmt(y.value, 2) + '%';
+    $('yieldchg').textContent = (y.changeBp != null ? `${y.changeBp >= 0 ? '+' : ''}${y.changeBp} bp · ` : '') + 'CBOE ^TNX';
+  }
+}
+
+function renderNews() {
+  const list = S.news.filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(`${n.headline || ''} ${n.summary || ''}`));
+  $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p><div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin phù hợp từ nguồn đang kết nối.</div>';
+}
+
+function renderCalendar() {
+  const now = Date.now(), next = S.calendar.filter((e) => e.ts >= now - 5 * 60000);
+  const urgent = next.filter((e) => e.ts <= now + 60 * 60000 && impactClass(e.impact) === 'high');
+  $('upcoming').textContent = urgent.length;
+  $('calendar').innerHTML = (next.slice(0, 18).map((e) => { const c = impactClass(e.impact); return `<div class="event"><div class="time">${hm(e.ts)}<br><small>${new Date(e.ts).toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit' })}</small></div><div class="eventinfo"><strong>${esc(e.event)}</strong><small>${esc(e.country || '')} · Dự báo: ${esc(e.estimate ?? '—')} · Trước: ${esc(e.prev ?? '—')}${e.actual != null ? ' · Thực tế: ' + esc(e.actual) : ''}</small></div><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('') || '<div class="empty">Không có sự kiện sắp tới trong dữ liệu API.</div>') + (S.calSource ? `<div class="source">Nguồn lịch: ${esc(S.calSource)}</div>` : '');
+  notifyUpcoming(urgent);
+}
+
+function notifyUpcoming(items) {
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
+  const seen = JSON.parse(localStorage.getItem('fp_seen') || '{}'), now = Date.now();
+  for (const k of Object.keys(seen)) if (now - seen[k] > 7 * 864e5) delete seen[k];
+  for (const e of items) { const key = e.ts + '_' + e.event; if (!seen[key]) { new Notification('Forex Pulse · Tin trong 60 phút', { body: `${hm(e.ts)} · ${e.event} · ${e.country || ''}` }); seen[key] = now; } }
+  localStorage.setItem('fp_seen', JSON.stringify(seen));
+}
+
+// ---------- refresh loops ----------
+// Data files are rebuilt by GitHub Actions every ~10 min. Gold spot is also polled live in the browser.
+const data = (f) => api(`data/${f}?t=${Math.floor(Date.now() / 60000)}`);
+async function loadData() {
+  const [m, n, c] = await Promise.allSettled([data('market.json'), data('news.json'), data('calendar.json')]);
+  if (m.status === 'fulfilled') { const live = S.market?.gold?.live ? S.market.gold : null; S.market = m.value; S.dxy = { dxy: m.value.dxy }; if (live && live.timestamp > (S.market.gold?.timestamp || 0)) applyLive(live.price, live.timestamp); }
+  if (n.status === 'fulfilled') { S.news = n.value.news || []; renderNews(); } else $('news').innerHTML = '<div class="empty">Chưa tải được tin.</div>';
+  if (c.status === 'fulfilled') { S.calendar = c.value.events || []; S.calSource = c.value.source || ''; } else $('calendar').innerHTML = '<div class="empty">Chưa tải được lịch.</div>';
+  return [m, n, c];
+}
+function applyLive(price, ts) {
+  const g = S.market?.gold; if (!g || !Number.isFinite(price)) return;
+  g.price = price; g.timestamp = ts; g.live = true;
+  if (g.prevClose) g.changePct = ((price - g.prevClose) / g.prevClose) * 100;
+  if (g.high != null && price > g.high) g.high = price;
+  if (g.low != null && price < g.low) g.low = price;
+}
+async function liveGold() {
+  try { const j = await api('https://api.gold-api.com/price/XAU'); applyLive(Number(j.price), Date.parse(j.updatedAt) || Date.now()); renderMarket(); buildBrief(); } catch { /* keep last data file */ }
+}
+function paint(results) {
+  renderMarket(); if (S.calendar.length) renderCalendar(); buildBrief();
+  const ok = results.some((x) => x.status === 'fulfilled');
+  $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
+  $('connection').className = 'pill status ' + (ok ? 'ok' : '');
+  const f = S.market?.fetchedAt;
+  $('banner').textContent = 'Dữ liệu thị trường cập nhật lúc ' + (f ? new Date(f).toLocaleString('vi-VN', { timeZone: TZ }) : '—') + ' (tự động ~10 phút/lần). Giá vàng spot cập nhật trực tiếp mỗi 30 giây khi trang mở.';
+}
+async function refreshAll() { $('connection').textContent = '● Đang cập nhật'; const r = await loadData(); paint(r); liveGold(); }
+
+$('refresh').onclick = refreshAll;
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText(S.briefText || ''); $('copy').textContent = '✅ Đã sao chép'; } catch { $('copy').textContent = '⚠️ Không sao chép được'; } setTimeout(() => ($('copy').textContent = '📋 Sao chép bản tin'), 2000); };
+$('notify').onclick = async () => { if (!('Notification' in window)) { alert('Trình duyệt này không hỗ trợ thông báo.'); return; } const p = await Notification.requestPermission(); alert(p === 'granted' ? 'Đã bật thông báo trên trình duyệt.' : 'Bạn chưa cấp quyền thông báo.'); };
+document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
+
+refreshAll();
+setInterval(async () => paint(await loadData()), 120000);
+setInterval(liveGold, 30000);
+setInterval(() => { if (S.calendar.length) renderCalendar(); }, 60000);
