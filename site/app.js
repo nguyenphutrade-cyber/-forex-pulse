@@ -108,7 +108,7 @@ function headlines() {
 function buildBrief() {
   const now = Date.now(), g = S.market?.gold, d = S.dxy?.dxy, y = S.market?.yield10y;
   const { rows, score, counted } = factorRows();
-  const [vText, vCls] = verdict(score, counted);
+  const [vText, vCls] = verdict(score, counted); S.verdict = vText;
   const ev = todaysEvents(), hl = headlines(), lv = levels();
   const highEv = ev.filter((e) => impactClass(e.impact) === 'high');
   const evTimes = [...new Set(highEv.map((e) => hm(e.ts)))];
@@ -191,15 +191,70 @@ function renderCalendar() {
   const urgent = next.filter((e) => e.ts <= now + 60 * 60000 && impactClass(e.impact) === 'high');
   $('upcoming').textContent = urgent.length;
   $('calendar').innerHTML = (next.slice(0, 18).map((e) => { const c = impactClass(e.impact); return `<div class="event"><div class="time">${hm(e.ts)}<br><small>${new Date(e.ts).toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit' })}</small></div><div class="eventinfo"><strong>${esc(e.event)}</strong><small>${esc(e.country || '')} · Dự báo: ${esc(e.estimate ?? '—')} · Trước: ${esc(e.prev ?? '—')}${e.actual != null ? ' · Thực tế: ' + esc(e.actual) : ''}</small></div><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('') || '<div class="empty">Không có sự kiện sắp tới trong dữ liệu API.</div>') + (S.calSource ? `<div class="source">Nguồn lịch: ${esc(S.calSource)}</div>` : '');
-  notifyUpcoming(urgent);
 }
 
-function notifyUpcoming(items) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const seen = JSON.parse(localStorage.getItem('fp_seen') || '{}'), now = Date.now();
-  for (const k of Object.keys(seen)) if (now - seen[k] > 7 * 864e5) delete seen[k];
-  for (const e of items) { const key = e.ts + '_' + e.event; if (!seen[key]) { new Notification('Forex Pulse · Tin trong 60 phút', { body: `${hm(e.ts)} · ${e.event} · ${e.country || ''}` }); seen[key] = now; } }
-  localStorage.setItem('fp_seen', JSON.stringify(seen));
+// ---------- bell / inbox ----------
+const INBOX_KEY = 'fp_inbox', STATE_KEY = 'fp_alert_state';
+let inbox = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
+const astate = JSON.parse(localStorage.getItem(STATE_KEY) || '{}');
+let inboxFilter = 'all', firstRun = !localStorage.getItem(INBOX_KEY);
+const saveInbox = () => { inbox = inbox.sort((a, b) => b.ts - a.ts).slice(0, 80); localStorage.setItem(INBOX_KEY, JSON.stringify(inbox)); localStorage.setItem(STATE_KEY, JSON.stringify(astate)); renderInbox(); };
+const ICON = { price: '💰', news: '📰', event: '📅', bias: '🧭' };
+function pushNote(id, type, title, body, url, opts = {}) {
+  if (inbox.some((n) => n.id === id)) return;
+  inbox.push({ id, type, title, body, url: url || '', ts: opts.ts || Date.now(), read: !!opts.silent });
+  if (opts.silent) return;
+  const b = $('bell'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring');
+  if ('Notification' in window && Notification.permission === 'granted') {
+    try { new Notification(`${ICON[type] || '🔔'} ${title}`, { body, tag: id }); } catch { /* iOS needs service worker; inbox still works */ }
+  }
+}
+function renderInbox() {
+  const unread = inbox.filter((n) => !n.read).length;
+  $('badge').hidden = !unread; $('badge').textContent = unread > 99 ? '99+' : unread;
+  const list = inbox.filter((n) => inboxFilter === 'all' || n.type === inboxFilter || (inboxFilter === 'price' && n.type === 'bias'));
+  $('inboxList').innerHTML = list.length ? list.map((n) => `<div class="nt ${n.read ? '' : 'unread'}"><div class="ic">${ICON[n.type] || '🔔'}</div><div><strong>${esc(n.title)}</strong><p>${esc(n.body)}</p><div class="source">${new Date(n.ts).toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc ↗</a>` : ''}</div></div></div>`).join('') : '<div class="empty">Chưa có thông báo.</div>';
+  $('pushBtn').textContent = !('Notification' in window) ? 'Máy chưa hỗ trợ báo đẩy' : Notification.permission === 'granted' ? '✓ Đã bật báo trên máy' : 'Bật báo trên máy';
+}
+
+const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b/i;
+function checkAlerts() {
+  const now = Date.now(), g = S.market?.gold;
+  // 1) Price alerts
+  if (g?.price) {
+    const p = g.price, ref = astate.ref;
+    if (!ref) astate.ref = p;
+    else {
+      const mv = ((p - ref) / ref) * 100;
+      if (Math.abs(mv) >= 0.5) { pushNote(`px_${Math.round(now / 60000)}`, 'price', `Vàng ${mv > 0 ? 'tăng' : 'giảm'} ${fmt(Math.abs(mv), 2)}% → ${fmt(p, 2)}`, `Từ ${fmt(ref, 2)} lên ${fmt(p, 2)} USD/oz (${sign(p - ref)} USD).`.replace(' lên ', mv > 0 ? ' lên ' : ' xuống ')); astate.ref = p; }
+    }
+    const lvl = Math.floor(p / 25) * 25;
+    if (astate.lvl != null && lvl !== astate.lvl) {
+      const up = lvl > astate.lvl, mark = up ? lvl : astate.lvl;
+      pushNote(`lv_${mark}_${up ? 'u' : 'd'}_${vnDate(now)}`, 'price', `Vàng ${up ? 'vượt lên trên' : 'thủng xuống dưới'} ${fmt(mark, 0)}`, `Giá hiện tại ${fmt(p, 2)}. Mốc tròn 25 USD thường là vùng phản ứng ngắn hạn.`);
+    }
+    astate.lvl = lvl;
+    const day = vnDate(now);
+    if (g.high != null && astate.hiDay === day && astate.hi != null && p > astate.hi + 0.5) pushNote(`hi_${day}_${Math.round(p)}`, 'price', `Vàng lập đỉnh mới trong ngày ${fmt(p, 2)}`, `Vượt đỉnh trước đó ${fmt(astate.hi, 2)}.`);
+    if (g.low != null && astate.hiDay === day && astate.lo != null && p < astate.lo - 0.5) pushNote(`lo_${day}_${Math.round(p)}`, 'price', `Vàng thủng đáy trong ngày ${fmt(p, 2)}`, `Xuống dưới đáy trước đó ${fmt(astate.lo, 2)}.`);
+    if (astate.hiDay !== day) { astate.hiDay = day; astate.hi = g.high ?? p; astate.lo = g.low ?? p; }
+    astate.hi = Math.max(astate.hi ?? p, g.high ?? p, p); astate.lo = Math.min(astate.lo ?? p, g.low ?? p, p);
+  }
+  // 2) Gold news (first visit: keep the latest 5 as already read, no popup)
+  S.news.filter((n) => GOLD_RE.test(`${n.headline} ${n.summary}`)).slice(0, firstRun ? 5 : 15).forEach((n) => {
+    if (n.datetime && now - n.datetime * 1000 > 36 * 3600e3) return;
+    pushNote('nw_' + (n.url || n.headline), 'news', n.headline, `${n.source || ''}${n.summary ? ' · ' + n.summary.slice(0, 140) : ''}`, n.url, { ts: n.datetime ? n.datetime * 1000 : now, silent: firstRun });
+  });
+  // 3) Calendar reminders 60 and 15 min ahead (US high/medium)
+  S.calendar.filter((e) => impactClass(e.impact) !== 'low').forEach((e) => {
+    const mins = (e.ts - now) / 60000, pb = playbook(e.event);
+    const hint = pb ? (pb[1] === 0 ? 'Diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ.' : pb[1] > 0 ? 'Cao hơn dự báo → USD mạnh → bất lợi cho vàng.' : 'Thấp hơn dự báo → USD mạnh → bất lợi cho vàng.') : '';
+    for (const lead of [60, 15]) if (mins > 0 && mins <= lead && mins > lead - 45) pushNote(`ev_${lead}_${e.ts}_${e.event}`, 'event', `${lead === 15 ? '⏰ 15 phút nữa' : 'Trong 60 phút'}: ${e.event} (${hm(e.ts)})`, `Mức ${impactClass(e.impact) === 'high' ? 'Cao' : 'Trung bình'} · Dự báo ${e.estimate ?? '—'} · Trước ${e.prev ?? '—'}. ${hint}`);
+  });
+  // 4) Bias change
+  const v = S.verdict;
+  if (v && v !== 'CHƯA ĐỦ DỮ LIỆU') { if (astate.bias && astate.bias !== v) pushNote(`bias_${now}`, 'bias', `Đánh giá đổi: ${astate.bias} → ${v}`, 'Theo quy tắc DXY, lợi suất, đà giá và sắc thái tin.'); astate.bias = v; }
+  firstRun = false; saveInbox();
 }
 
 // ---------- refresh loops ----------
@@ -220,10 +275,10 @@ function applyLive(price, ts) {
   if (g.low != null && price < g.low) g.low = price;
 }
 async function liveGold() {
-  try { const j = await api('https://api.gold-api.com/price/XAU'); applyLive(Number(j.price), Date.parse(j.updatedAt) || Date.now()); renderMarket(); buildBrief(); } catch { /* keep last data file */ }
+  try { const j = await api('https://api.gold-api.com/price/XAU'); applyLive(Number(j.price), Date.parse(j.updatedAt) || Date.now()); renderMarket(); buildBrief(); checkAlerts(); } catch { /* keep last data file */ }
 }
 function paint(results) {
-  renderMarket(); if (S.calendar.length) renderCalendar(); buildBrief();
+  renderMarket(); if (S.calendar.length) renderCalendar(); buildBrief(); checkAlerts();
   const ok = results.some((x) => x.status === 'fulfilled');
   $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
   $('connection').className = 'pill status ' + (ok ? 'ok' : '');
@@ -234,7 +289,14 @@ async function refreshAll() { $('connection').textContent = '● Đang cập nh�
 
 $('refresh').onclick = refreshAll;
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(S.briefText || ''); $('copy').textContent = '✅ Đã sao chép'; } catch { $('copy').textContent = '⚠️ Không sao chép được'; } setTimeout(() => ($('copy').textContent = '📋 Sao chép bản tin'), 2000); };
-$('notify').onclick = async () => { if (!('Notification' in window)) { alert('Trình duyệt này không hỗ trợ thông báo.'); return; } const p = await Notification.requestPermission(); alert(p === 'granted' ? 'Đã bật thông báo trên trình duyệt.' : 'Bạn chưa cấp quyền thông báo.'); };
+$('bell').onclick = (ev) => { ev.stopPropagation(); const box = $('inbox'); box.hidden = !box.hidden; renderInbox(); };
+$('closeInbox').onclick = () => { $('inbox').hidden = true; };
+document.addEventListener('click', (ev) => { if (!$('inbox').hidden && !$('inbox').contains(ev.target)) $('inbox').hidden = true; });
+$('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
+$('pushBtn').onclick = async () => { if (!('Notification' in window)) return; await Notification.requestPermission(); renderInbox(); };
+document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
+$('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
+renderInbox();
 document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
 
 refreshAll();
