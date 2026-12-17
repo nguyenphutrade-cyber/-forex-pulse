@@ -99,7 +99,7 @@ function levels() {
 
 function todaysEvents() {
   const today = vnDate(Date.now());
-  return S.calendar.filter((e) => vnDate(e.ts) === today && impactClass(e.impact) !== 'low');
+  return S.calendar.filter((e) => vnDate(e.ts) === today && isImportant(e));
 }
 
 function headlines() {
@@ -124,11 +124,13 @@ function buildBrief() {
   h += `</ul>`;
   if (hl.length) h += `<h3>Tin nổi bật</h3><ul>${hl.map((n) => `<li>${esc(n.headline)} <span class="source">· ${esc(n.source || '')}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">nguồn ↗</a>` : ''}</span></li>`).join('')}</ul>`;
 
-  h += `<h3>2. Lịch kinh tế hôm nay (Mỹ, giờ VN)</h3>`;
-  h += ev.length ? `<table class="f"><tr><th>Giờ</th><th>Sự kiện</th><th>Mức độ</th><th>Dự báo / Trước</th></tr>${ev.map((e) => `<tr><td>${hm(e.ts)}</td><td>${esc(e.event)}</td><td>${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}</td><td>${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}</td></tr>`).join('')}</table>` : `<div class="empty">Không có sự kiện Mỹ mức cao/trung bình hôm nay trong lịch đã kết nối.</div>`;
+  h += `<h3>2. Lịch kinh tế hôm nay (giờ VN)</h3>`;
+  h += ev.length ? `<table class="f"><tr><th>Giờ</th><th>Sự kiện</th><th>Mức độ</th><th>Dự báo / Trước</th></tr>${ev.map((e) => `<tr><td>${hm(e.ts)}</td><td>${flag(e.country)} ${esc(e.event)}</td><td>${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}</td><td>${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}</td></tr>`).join('')}</table>` : `<div class="empty">Không có sự kiện quan trọng hôm nay.</div>`;
 
   h += `<h3>3. Phân tích tác động đến XAUUSD</h3><table class="f"><tr><th>Yếu tố</th><th>Trạng thái</th><th>Tác động lên vàng</th></tr>${rows.map(([a, b, s]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${tone(s)}</td></tr>`).join('')}</table>`;
-  const pbs = [...new Map(ev.map((e) => [playbook(e.event)?.[2], playbook(e.event)]).filter(([k]) => k)).values()];
+  const usEv = ev.filter((e) => e.country === 'USD'), cb = ev.filter((e) => e.country !== 'USD' && impactClass(e.impact) === 'high');
+  const pbs = [...new Map(usEv.map((e) => [playbook(e.event)?.[2], playbook(e.event)]).filter(([k]) => k)).values()];
+  if (cb.length) { const ccy = [...new Set(cb.map((e) => e.country))]; h += `<ul><li>${ccy.map((c) => flag(c) + ' ' + c).join(', ')}: kết quả diều hâu / số liệu mạnh → đồng ${ccy.join(', ')} tăng → DXY giảm → <span class="pos">hỗ trợ</span> vàng; ngược lại → DXY tăng → <span class="neg">bất lợi</span>.</li></ul>`; }
   if (pbs.length) h += `<ul>${pbs.map(([, dir, name]) => dir === 0 ? `<li>${esc(name)}: giọng điệu diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ vàng.</li>` : dir > 0 ? `<li>${esc(name)} cao hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; thấp hơn → <span class="pos">hỗ trợ</span> vàng.</li>` : `<li>${esc(name)} thấp hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; cao hơn → <span class="pos">hỗ trợ</span> vàng.</li>`).join('')}</ul>`;
 
   const evNote = evTimes.length ? ` sau dữ liệu lúc ${evTimes.join(', ')}` : '';
@@ -152,7 +154,7 @@ function buildBrief() {
   L.push(`- US10Y: ${y ? fmt(y.value, 2) + '%' : '—'}${y?.changeBp != null ? ` (${y.changeBp >= 0 ? '+' : ''}${y.changeBp} bp)` : ''}`);
   hl.forEach((n) => L.push(`- ${n.headline} (${n.source || ''})`));
   L.push('', '2. Lịch kinh tế hôm nay (giờ VN)');
-  ev.length ? ev.forEach((e) => L.push(`${hm(e.ts)}  ${e.event}  ${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}`)) : L.push('Không có sự kiện Mỹ quan trọng.');
+  ev.length ? ev.forEach((e) => L.push(`${hm(e.ts)}  ${flag(e.country)} ${e.event}  ${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}`)) : L.push('Không có sự kiện quan trọng.');
   L.push('', '3. Tác động đến XAUUSD');
   rows.forEach(([a, b, s]) => L.push(`- ${a}: ${b} → ${s == null ? '—' : s < 0 ? '🔴 Bất lợi' : s > 0 ? '🟢 Hỗ trợ' : '🟠 Trung tính'}`));
   L.push('', '4. Kịch bản', `- Giảm: USD và lợi suất tiếp tục tăng${evNote}.`, '- Hồi phục: dữ liệu Mỹ yếu, USD và lợi suất giảm.', '- Nhiễu: dữ liệu trái chiều, biến động hai chiều.');
@@ -187,25 +189,56 @@ function renderNews() {
   $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p>${n.headline_en && n.headline_en !== n.headline ? `<div class="source">🇬🇧 ${esc(n.headline_en)}</div>` : ''}<div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin phù hợp từ nguồn đang kết nối.</div>';
 }
 
+// ---------- economic calendar (TradingView-style) ----------
+const FLAG = { USD: '🇺🇸', EUR: '🇪🇺', GBP: '🇬🇧', JPY: '🇯🇵', CNY: '🇨🇳', CAD: '🇨🇦', AUD: '🇦🇺', CHF: '🇨🇭', NZD: '🇳🇿' };
+const flag = (c) => FLAG[c] || '🌐';
+const bars = (imp) => { const c = impactClass(imp); return `<span class="bars l${c === 'high' ? 3 : c === 'medium' ? 2 : 1}" title="${c === 'high' ? 'Quan trọng cao' : c === 'medium' ? 'Trung bình' : 'Thấp'}"><i></i><i></i><i></i></span>`; };
+// "Important" = High anywhere, or Medium for USD (gold is priced in USD).
+const isImportant = (e) => impactClass(e.impact) === 'high' || (e.country === 'USD' && impactClass(e.impact) === 'medium');
+let calImp = 'imp', calDay = 0, calCcy = 'ALL';
+function nextEvent(list) { const now = Date.now(); return list.find((e) => e.ts > now); }
 function renderCalendar() {
-  const now = Date.now(), next = S.calendar.filter((e) => e.ts >= now - 5 * 60000);
-  const urgent = next.filter((e) => e.ts <= now + 60 * 60000 && impactClass(e.impact) === 'high');
+  const now = Date.now();
+  const urgent = S.calendar.filter((e) => e.ts >= now - 5 * 60000 && e.ts <= now + 60 * 60000 && isImportant(e));
   $('upcoming').textContent = urgent.length;
-  $('calendar').innerHTML = (next.slice(0, 18).map((e) => { const c = impactClass(e.impact); return `<div class="event"><div class="time">${hm(e.ts)}<br><small>${new Date(e.ts).toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit' })}</small></div><div class="eventinfo"><strong>${esc(e.event)}</strong><small>${esc(e.country || '')} · Dự báo: ${esc(e.estimate ?? '—')} · Trước: ${esc(e.prev ?? '—')}${e.actual != null ? ' · Thực tế: ' + esc(e.actual) : ''}</small></div><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('') || '<div class="empty">Không có sự kiện sắp tới trong dữ liệu API.</div>') + (S.calSource ? `<div class="source">Nguồn lịch: ${esc(S.calSource)}</div>` : '');
+  const ccys = ['ALL', ...Object.keys(FLAG).filter((c) => S.calendar.some((e) => e.country === c))];
+  $('ccy').innerHTML = ccys.map((c) => `<button class="chip ${c === calCcy ? 'on' : ''}" data-cc="${c}">${c === 'ALL' ? '🌐 Tất cả nước' : flag(c) + ' ' + c}</button>`).join('');
+  $('ccy').querySelectorAll('[data-cc]').forEach((b) => (b.onclick = () => { calCcy = b.dataset.cc; renderCalendar(); }));
+  const day = vnDate(now + calDay * 864e5);
+  const list = S.calendar.filter((e) => vnDate(e.ts) === day && (calImp === 'all' || isImportant(e)) && (calCcy === 'ALL' || e.country === calCcy));
+  const nx = nextEvent(S.calendar.filter((e) => (calImp === 'all' || isImportant(e)) && (calCcy === 'ALL' || e.country === calCcy)));
+  const d = new Date(day + 'T12:00:00Z'), wd = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
+  const head = `<div class="dayh" style="margin-bottom:4px">${wd[d.getUTCDay()]}, ${+day.slice(8, 10)} tháng ${+day.slice(5, 7)}</div>`;
+  $('calendar').innerHTML = head + (list.length ? list.map((e) => {
+    const isNext = nx && e === nx, past = e.ts < now - 5 * 60000;
+    const act = e.actual ? `<b>${esc(e.actual)}</b>` : isNext ? '<b class="soon">Sắp tới</b>' : past ? '<b>Đã công bố</b>' : '<b>—</b>';
+    return `<div class="ce ${isNext ? 'next' : ''} ${past ? 'past' : ''}"><div class="tm">${hm(e.ts)}</div><div class="nm">${esc(e.event)}</div><div class="ic">${/^german/i.test(e.event) ? '🇩🇪' : /^french/i.test(e.event) ? '🇫🇷' : /^italian/i.test(e.event) ? '🇮🇹' : flag(e.country)} ${bars(e.impact)}</div><div class="cols"><div><span>Thực tế:</span>${act}</div><div><span>Dự báo:</span><b>${esc(e.estimate ?? '—')}</b></div><div><span>Trước đó:</span><b>${esc(e.prev ?? '—')}</b></div></div></div>`;
+  }).join('') : '<div class="empty">Không có sự kiện phù hợp trong ngày này.</div>') + `<div class="source">Nguồn: ${esc(S.calSource || '')}. Nguồn miễn phí không có số Thực tế; bấm nút TradingView bên dưới để xem số vừa công bố.</div>`;
 }
+document.querySelectorAll('[data-ci]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-ci]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); calImp = b.dataset.ci; renderCalendar(); }));
+document.querySelectorAll('[data-cd]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-cd]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); calDay = +b.dataset.cd; renderCalendar(); }));
+$('tvBtn').onclick = () => {
+  const box = $('tvBox'); box.hidden = !box.hidden; $('tvBtn').textContent = box.hidden ? '📊 Xem bảng TradingView (có số Thực tế)' : '✕ Ẩn bảng TradingView';
+  if (box.hidden || box.dataset.loaded) return; box.dataset.loaded = 1;
+  // Official TradingView economic-calendar embed widget.
+  box.innerHTML = '<div class="tradingview-widget-container"><div class="tradingview-widget-container__widget"></div></div>';
+  const sc = document.createElement('script'); sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-events.js'; sc.async = true;
+  sc.textContent = JSON.stringify({ colorTheme: 'dark', isTransparent: true, width: '100%', height: '600', locale: 'vi_VN', importanceFilter: '0,1', countryFilter: 'us,eu,gb,jp,de,cn' });
+  box.firstChild.appendChild(sc);
+};
 
 // ---------- weekly calendar ----------
 let weekFilter = 'hm';
 function renderWeek() {
   const now = Date.now(), today = vnDate(now);
-  const ev = S.calendar.filter((e) => { const c = impactClass(e.impact); return weekFilter === 'all' || (weekFilter === 'h' ? c === 'high' : c !== 'low'); });
+  const ev = S.calendar.filter((e) => { const c = impactClass(e.impact); return weekFilter === 'all' || (weekFilter === 'h' ? c === 'high' : isImportant(e)); });
   if (!ev.length) { $('week').innerHTML = '<div class="empty">Không có sự kiện phù hợp trong tuần.</div>'; return; }
   const days = new Map();
   for (const e of ev) { const k = vnDate(e.ts); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
   const wd = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
   $('week').innerHTML = [...days].map(([k, list]) => {
     const d = new Date(k + 'T12:00:00Z'), label = `${wd[d.getUTCDay()]}, ${k.slice(8, 10)}/${k.slice(5, 7)}`;
-    return `<div class="day ${k === today ? 'today' : ''}"><div class="dayh">${label} · ${list.length} tin</div>${list.map((e) => { const c = impactClass(e.impact); return `<div class="wk ${e.ts < now - 30 * 60000 ? 'past' : ''}"><span class="t">${hm(e.ts)}</span><span class="n">${esc(e.event)}</span><span class="fp">${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}${e.actual ? ' · TT ' + esc(e.actual) : ''}</span><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('')}</div>`;
+    return `<div class="day ${k === today ? 'today' : ''}"><div class="dayh">${label} · ${list.length} tin</div>${list.map((e) => { const c = impactClass(e.impact); return `<div class="wk ${e.ts < now - 30 * 60000 ? 'past' : ''}"><span class="t">${hm(e.ts)}</span><span class="n">${flag(e.country)} ${esc(e.event)}</span><span class="fp">${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}${e.actual ? ' · TT ' + esc(e.actual) : ''}</span><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('')}</div>`;
   }).join('') + `<div class="source">Dự báo / Trước · giờ Việt Nam · ${esc(S.calSource || '')}. Tin đã qua được làm mờ.</div>`;
 }
 document.querySelectorAll('[data-wk]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-wk]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); weekFilter = b.dataset.wk; renderWeek(); }));
@@ -263,10 +296,10 @@ function checkAlerts() {
     pushNote('nw_' + (n.url || n.headline), 'news', n.headline, `${n.source || ''}${n.summary ? ' · ' + n.summary.slice(0, 140) : ''}`, n.url, { ts: n.datetime ? n.datetime * 1000 : now, silent: firstRun });
   });
   // 3) Calendar reminders 60 and 15 min ahead (US high/medium)
-  S.calendar.filter((e) => impactClass(e.impact) !== 'low').forEach((e) => {
-    const mins = (e.ts - now) / 60000, pb = playbook(e.event);
+  S.calendar.filter(isImportant).forEach((e) => {
+    const mins = (e.ts - now) / 60000, pb = e.country === 'USD' ? playbook(e.event) : null;
     const hint = pb ? (pb[1] === 0 ? 'Diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ.' : pb[1] > 0 ? 'Cao hơn dự báo → USD mạnh → bất lợi cho vàng.' : 'Thấp hơn dự báo → USD mạnh → bất lợi cho vàng.') : '';
-    for (const lead of [60, 15]) if (mins > 0 && mins <= lead && mins > lead - 45) pushNote(`ev_${lead}_${e.ts}_${e.event}`, 'event', `${lead === 15 ? '⏰ 15 phút nữa' : 'Trong 60 phút'}: ${e.event} (${hm(e.ts)})`, `Mức ${impactClass(e.impact) === 'high' ? 'Cao' : 'Trung bình'} · Dự báo ${e.estimate ?? '—'} · Trước ${e.prev ?? '—'}. ${hint}`);
+    for (const lead of [60, 15]) if (mins > 0 && mins <= lead && mins > lead - 45) pushNote(`ev_${lead}_${e.ts}_${e.event}`, 'event', `${lead === 15 ? '⏰ 15 phút nữa' : 'Trong 60 phút'}: ${flag(e.country)} ${e.event} (${hm(e.ts)})`, `Mức ${impactClass(e.impact) === 'high' ? 'Cao' : 'Trung bình'} · Dự báo ${e.estimate ?? '—'} · Trước ${e.prev ?? '—'}. ${hint}`);
   });
   // 4) Bias change
   const v = S.verdict;

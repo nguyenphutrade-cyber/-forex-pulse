@@ -54,13 +54,30 @@ async function gold() {
 }
 
 // ---------- Economic calendar (Forex Factory weekly feed) ----------
+// Forex Factory sometimes rates key US releases "Low"; raise the ones that move gold.
+const BOOST = [
+  [/non-farm|unemployment rate|cpi|pce price|fomc|federal funds|fed chair|powell|gdp|retail sales|ism (manufacturing|services) pmi|ppi/i, "High"],
+  [/unemployment claims|jolts|adp|housing starts|building permits|pending home sales|existing home sales|new home sales|philly fed|empire state|durable goods|consumer sentiment|consumer confidence|flash (manufacturing|services) pmi|core pce|import prices/i, "Medium"],
+];
+const RANK = { Low: 1, Medium: 2, High: 3 };
 async function calendar() {
-  const j = await get("https://nfs.faireconomy.media/ff_calendar_thisweek.json");
-  const events = j
-    .filter((e) => e.country === "USD" && e.impact !== "Holiday")
-    .map((e) => ({ event: e.title, country: e.country, impact: e.impact, estimate: e.forecast || null, prev: e.previous || null, actual: e.actual || null, ts: Date.parse(e.date) }))
-    .filter((e) => Number.isFinite(e.ts)).sort((a, b) => a.ts - b.ts);
-  return { source: "Forex Factory (lịch tuần)", events };
+  const weeks = await Promise.allSettled([
+    get("https://nfs.faireconomy.media/ff_calendar_thisweek.json"),
+    get("https://nfs.faireconomy.media/ff_calendar_nextweek.json"),
+  ]);
+  if (weeks[0].status !== "fulfilled") throw weeks[0].reason;
+  const raw = weeks.flatMap((w) => (w.status === "fulfilled" && Array.isArray(w.value) ? w.value : []));
+  const seen = new Set();
+  const events = raw
+    .filter((e) => e.country && e.country !== "All" && e.impact !== "Holiday")
+    .map((e) => {
+      let impact = e.impact;
+      if (e.country === "USD") for (const [re, lvl] of BOOST) if (re.test(e.title) && RANK[lvl] > (RANK[impact] || 0)) { impact = lvl; break; }
+      return { event: e.title, country: e.country, impact, ffImpact: e.impact, estimate: e.forecast || null, prev: e.previous || null, actual: e.actual || null, ts: Date.parse(e.date) };
+    })
+    .filter((e) => Number.isFinite(e.ts) && !seen.has(e.ts + e.country + e.event) && seen.add(e.ts + e.country + e.event))
+    .sort((a, b) => a.ts - b.ts);
+  return { source: "Forex Factory", events };
 }
 
 // ---------- News (RSS, no key) ----------
