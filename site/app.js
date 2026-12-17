@@ -124,23 +124,20 @@ function buildBrief() {
   h += `</ul>`;
   if (hl.length) h += `<h3>Tin nổi bật</h3><ul>${hl.map((n) => `<li>${esc(n.headline)} <span class="source">· ${esc(n.source || '')}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">nguồn ↗</a>` : ''}</span></li>`).join('')}</ul>`;
 
-  h += `<h3>2. Lịch kinh tế hôm nay (giờ VN)</h3>`;
-  h += ev.length ? `<table class="f"><tr><th>Giờ</th><th>Sự kiện</th><th>Mức độ</th><th>Dự báo / Trước</th></tr>${ev.map((e) => `<tr><td>${hm(e.ts)}</td><td>${flag(e.country)} ${esc(e.event)}</td><td>${impactClass(e.impact) === 'high' ? '🔴 Cao' : '🟠 Trung bình'}</td><td>${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}</td></tr>`).join('')}</table>` : `<div class="empty">Không có sự kiện quan trọng hôm nay.</div>`;
-
-  h += `<h3>3. Phân tích tác động đến XAUUSD</h3><table class="f"><tr><th>Yếu tố</th><th>Trạng thái</th><th>Tác động lên vàng</th></tr>${rows.map(([a, b, s]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${tone(s)}</td></tr>`).join('')}</table>`;
+  h += `<h3>2. Phân tích tác động đến XAUUSD</h3><table class="f"><tr><th>Yếu tố</th><th>Trạng thái</th><th>Tác động lên vàng</th></tr>${rows.map(([a, b, s]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td><td>${tone(s)}</td></tr>`).join('')}</table>`;
   const usEv = ev.filter((e) => e.country === 'USD'), cb = ev.filter((e) => e.country !== 'USD' && impactClass(e.impact) === 'high');
   const pbs = [...new Map(usEv.map((e) => [playbook(e.event)?.[2], playbook(e.event)]).filter(([k]) => k)).values()];
   if (cb.length) { const ccy = [...new Set(cb.map((e) => e.country))]; h += `<ul><li>${ccy.map((c) => flag(c) + ' ' + c).join(', ')}: kết quả diều hâu / số liệu mạnh → đồng ${ccy.join(', ')} tăng → DXY giảm → <span class="pos">hỗ trợ</span> vàng; ngược lại → DXY tăng → <span class="neg">bất lợi</span>.</li></ul>`; }
   if (pbs.length) h += `<ul>${pbs.map(([, dir, name]) => dir === 0 ? `<li>${esc(name)}: giọng điệu diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ vàng.</li>` : dir > 0 ? `<li>${esc(name)} cao hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; thấp hơn → <span class="pos">hỗ trợ</span> vàng.</li>` : `<li>${esc(name)} thấp hơn dự báo → USD mạnh → <span class="neg">bất lợi</span>; cao hơn → <span class="pos">hỗ trợ</span> vàng.</li>`).join('')}</ul>`;
 
   const evNote = evTimes.length ? ` sau dữ liệu lúc ${evTimes.join(', ')}` : '';
-  h += `<h3>4. Kịch bản giao dịch vàng</h3><ul>
+  h += `<h3>3. Kịch bản giao dịch vàng</h3><ul>
     <li><b>Kịch bản giảm:</b> USD và lợi suất tiếp tục tăng${evNote}, vàng khó phục hồi${lv[0] ? `; theo dõi phản ứng tại ${fmt(lv[0][1], 2)}` : ''}.</li>
     <li><b>Kịch bản hồi phục:</b> Dữ liệu Mỹ yếu hơn dự báo, USD suy yếu và lợi suất giảm${lv[1] ? `; vùng cản ${fmt(lv[1][1], 2)}` : ''}.</li>
     <li><b>Kịch bản nhiễu:</b> Dữ liệu trái chiều, vàng biến động hai chiều; tránh vào lệnh sát giờ tin.</li></ul>`;
   h += `<div class="signal"><span class="dot"></span><div><strong>EA ADX + Bollinger</strong><div class="sub">Giữ nguyên nguyên tắc xác nhận ADX tăng trên nến đã đóng (ADX[1] &gt; ADX[2] &gt; ADX[3]); không vào lệnh chỉ vì ADX vẫn trên 25 nhưng đang giảm.</div></div></div>`;
 
-  h += `<h3>5. Đánh giá nhanh</h3><div class="verdict ${vCls}">Xu hướng nền ngắn hạn: ${vText}</div>`;
+  h += `<h3>4. Đánh giá nhanh</h3><div class="verdict ${vCls}">Xu hướng nền ngắn hạn: ${vText}</div>`;
   if (lv.length) h += `<ul>${lv.map(([k, v]) => `<li>${esc(k)}: ${fmt(v, 2)}</li>`).join('')}</ul>`;
   h += `<div class="sub">Đánh giá dựa trên quy tắc cố định (DXY, lợi suất, đà giá, sắc thái tin). Kiểm tra lại giá trực tiếp trên MT5 trước khi sử dụng. Không phải khuyến nghị đầu tư.</div>`;
   $('brief').innerHTML = h;
