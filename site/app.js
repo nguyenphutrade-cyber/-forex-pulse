@@ -272,7 +272,7 @@ function renderInbox() {
 }
 
 const GOLD_NEWS_RE = /\b(gold|xau|bullion|precious metals?|silver|fed|fomc|powell|federal reserve|dollar|dxy|greenback|treasur(y|ies)|yields?|inflation|cpi|pce|ppi|interest rates?|rate (cut|hike)s?|central banks?|ecb|boj|boe|pboc|safe.haven|geopolitic\w*|war|tariffs?|sanctions?|recession|jobs report|payrolls?|jobless)\b/i;
-const goldNews = (n) => GOLD_NEWS_RE.test(en(n));
+const goldNews = (n) => GOLD_NEWS_RE.test(n.headline_en || n.headline || '') || /\b(gold|xau|bullion)\b/i.test(n.summary_en || n.summary || '');
 const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b|vàng/i;
 function checkAlerts() {
   const now = Date.now(), g = S.market?.gold;
