@@ -274,16 +274,41 @@ function applyLive(price, ts) {
   if (g.high != null && price > g.high) g.high = price;
   if (g.low != null && price < g.low) g.low = price;
 }
-async function liveGold() {
-  try { const j = await api('https://api.gold-api.com/price/XAU'); applyLive(Number(j.price), Date.parse(j.updatedAt) || Date.now()); renderMarket(); buildBrief(); checkAlerts(); } catch { /* keep last data file */ }
+// Live gold ticks: poll every LIVE_MS while the page is visible; keep ~2h of ticks for the sparkline.
+const LIVE_MS = 5000, TICK_KEY = 'fp_ticks';
+let ticks = JSON.parse(sessionStorage.getItem(TICK_KEY) || '[]'), lastPx = null, liveFails = 0, liveBusy = false;
+function drawSpark() {
+  const el = $('spark'); if (!el) return;
+  const pts = ticks.slice(-240); if (pts.length < 2) { el.innerHTML = ''; return; }
+  const vs = pts.map((t) => t[1]), lo = Math.min(...vs), hi = Math.max(...vs), rg = hi - lo || 1;
+  const d = pts.map((t, i) => `${i ? 'L' : 'M'}${((i / (pts.length - 1)) * 200).toFixed(1)},${(38 - ((t[1] - lo) / rg) * 36).toFixed(1)}`).join('');
+  const up = vs.at(-1) >= vs[0], c = up ? '#43d6a0' : '#ff737d';
+  el.innerHTML = `<path d="${d}L200,40L0,40Z" fill="${c}" opacity=".12"/><path d="${d}" fill="none" stroke="${c}" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
 }
+async function liveGold() {
+  if (liveBusy || document.hidden) return; liveBusy = true;
+  try {
+    const j = await api('https://api.gold-api.com/price/XAU'), px = Number(j.price), ts = Date.parse(j.updatedAt) || Date.now();
+    if (!Number.isFinite(px)) throw Error('bad price');
+    applyLive(px, ts);
+    if (!ticks.length || ticks.at(-1)[1] !== px) { ticks.push([Date.now(), px]); ticks = ticks.filter((t) => Date.now() - t[0] < 2 * 3600e3); sessionStorage.setItem(TICK_KEY, JSON.stringify(ticks)); }
+    renderMarket();
+    if (lastPx != null && px !== lastPx) { const g = $('gold'); g.classList.remove('flash-up', 'flash-down'); void g.offsetWidth; g.classList.add(px > lastPx ? 'flash-up' : 'flash-down'); }
+    lastPx = px; liveFails = 0;
+    $('liveDot').className = 'live'; $('goldtime').textContent = 'Giá lúc ' + new Date(ts).toLocaleTimeString('vi-VN', { timeZone: TZ, hour12: false }) + ' · gold-api.com';
+    drawSpark();
+    if (!S._lastBrief || Date.now() - S._lastBrief > 15000) { S._lastBrief = Date.now(); buildBrief(); checkAlerts(); }
+  } catch { if (++liveFails >= 3) $('liveDot').className = 'live off'; }
+  finally { liveBusy = false; }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { liveGold(); paint && loadData().then(paint); } });
 function paint(results) {
   renderMarket(); if (S.calendar.length) renderCalendar(); buildBrief(); checkAlerts();
   const ok = results.some((x) => x.status === 'fulfilled');
   $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
   $('connection').className = 'pill status ' + (ok ? 'ok' : '');
   const f = S.market?.fetchedAt;
-  $('banner').textContent = 'Dữ liệu thị trường cập nhật lúc ' + (f ? new Date(f).toLocaleString('vi-VN', { timeZone: TZ }) : '—') + ' (tự động ~10 phút/lần). Giá vàng spot cập nhật trực tiếp mỗi 30 giây khi trang mở.';
+  $('banner').textContent = 'Dữ liệu thị trường cập nhật lúc ' + (f ? new Date(f).toLocaleString('vi-VN', { timeZone: TZ }) : '—') + ' (tự động ~10 phút/lần). Giá vàng spot chạy liên tục mỗi 5 giây khi trang mở.';
 }
 async function refreshAll() { $('connection').textContent = '● Đang cập nhật'; const r = await loadData(); paint(r); liveGold(); }
 
@@ -301,5 +326,5 @@ document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { d
 
 refreshAll();
 setInterval(async () => paint(await loadData()), 120000);
-setInterval(liveGold, 30000);
+setInterval(liveGold, LIVE_MS); drawSpark();
 setInterval(() => { if (S.calendar.length) renderCalendar(); }, 60000);
