@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: read
+  actions: write
   pages: write
   id-token: write
 
@@ -40,3 +41,19 @@ jobs:
           path: site
       - id: deploy
         uses: actions/deploy-pages@v4
+
+  # Fallback while GitHub's cron scheduler is not firing for this repo:
+  # wait ~8 minutes, then start the next run. A newer run (push/schedule) cancels this one,
+  # so only one chain stays alive.
+  next-run:
+    needs: build-deploy
+    if: always() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wait
+        run: sleep 480
+      - name: Dispatch next update
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
