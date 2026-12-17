@@ -194,6 +194,22 @@ function renderCalendar() {
   $('calendar').innerHTML = (next.slice(0, 18).map((e) => { const c = impactClass(e.impact); return `<div class="event"><div class="time">${hm(e.ts)}<br><small>${new Date(e.ts).toLocaleDateString('vi-VN', { timeZone: TZ, day: '2-digit', month: '2-digit' })}</small></div><div class="eventinfo"><strong>${esc(e.event)}</strong><small>${esc(e.country || '')} · Dự báo: ${esc(e.estimate ?? '—')} · Trước: ${esc(e.prev ?? '—')}${e.actual != null ? ' · Thực tế: ' + esc(e.actual) : ''}</small></div><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('') || '<div class="empty">Không có sự kiện sắp tới trong dữ liệu API.</div>') + (S.calSource ? `<div class="source">Nguồn lịch: ${esc(S.calSource)}</div>` : '');
 }
 
+// ---------- weekly calendar ----------
+let weekFilter = 'hm';
+function renderWeek() {
+  const now = Date.now(), today = vnDate(now);
+  const ev = S.calendar.filter((e) => { const c = impactClass(e.impact); return weekFilter === 'all' || (weekFilter === 'h' ? c === 'high' : c !== 'low'); });
+  if (!ev.length) { $('week').innerHTML = '<div class="empty">Không có sự kiện phù hợp trong tuần.</div>'; return; }
+  const days = new Map();
+  for (const e of ev) { const k = vnDate(e.ts); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
+  const wd = ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  $('week').innerHTML = [...days].map(([k, list]) => {
+    const d = new Date(k + 'T12:00:00Z'), label = `${wd[d.getUTCDay()]}, ${k.slice(8, 10)}/${k.slice(5, 7)}`;
+    return `<div class="day ${k === today ? 'today' : ''}"><div class="dayh">${label} · ${list.length} tin</div>${list.map((e) => { const c = impactClass(e.impact); return `<div class="wk ${e.ts < now - 30 * 60000 ? 'past' : ''}"><span class="t">${hm(e.ts)}</span><span class="n">${esc(e.event)}</span><span class="fp">${esc(e.estimate ?? '—')} / ${esc(e.prev ?? '—')}${e.actual ? ' · TT ' + esc(e.actual) : ''}</span><span class="impact ${c}">${c === 'high' ? 'CAO' : c === 'medium' ? 'VỪA' : 'THẤP'}</span></div>`; }).join('')}</div>`;
+  }).join('') + `<div class="source">Dự báo / Trước · giờ Việt Nam · ${esc(S.calSource || '')}. Tin đã qua được làm mờ.</div>`;
+}
+document.querySelectorAll('[data-wk]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-wk]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); weekFilter = b.dataset.wk; renderWeek(); }));
+
 // ---------- bell / inbox ----------
 const INBOX_KEY = 'fp_inbox', STATE_KEY = 'fp_alert_state';
 let inbox = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
@@ -304,7 +320,7 @@ async function liveGold() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { liveGold(); paint && loadData().then(paint); } });
 function paint(results) {
-  renderMarket(); if (S.calendar.length) renderCalendar(); buildBrief(); checkAlerts();
+  renderMarket(); if (S.calendar.length) { renderCalendar(); renderWeek(); } buildBrief(); checkAlerts();
   const ok = results.some((x) => x.status === 'fulfilled');
   $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
   $('connection').className = 'pill status ' + (ok ? 'ok' : '');
@@ -328,4 +344,4 @@ document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { d
 refreshAll();
 setInterval(async () => paint(await loadData()), 120000);
 setInterval(liveGold, LIVE_MS); drawSpark();
-setInterval(() => { if (S.calendar.length) renderCalendar(); }, 60000);
+setInterval(() => { if (S.calendar.length) { renderCalendar(); renderWeek(); } }, 60000);
