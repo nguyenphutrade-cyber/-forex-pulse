@@ -18,7 +18,7 @@ const vnLong = (ts) => {
 const impactClass = (s) => { s = String(s || '').toLowerCase(); return s.includes('high') || s === '3' ? 'high' : s.includes('medium') || s === '2' ? 'medium' : 'low'; };
 const en = (n) => `${n.headline_en || n.headline || ''} ${n.summary_en || n.summary || ''}`;
 const sign = (n, d = 2) => (n >= 0 ? '+' : '') + fmt(n, d);
-async function api(path) { const r = await fetch(path); const j = await r.json(); if (!r.ok) throw Error(j.error || 'API error'); return j; }
+async function api(path) { const r = await fetch(path, path.startsWith('data/') ? { cache: 'no-cache' } : {}); const j = await r.json(); if (!r.ok) throw Error(j.error || 'API error'); return j; }
 
 function clock() { $('clock').textContent = new Date().toLocaleTimeString('vi-VN', { timeZone: TZ, hour12: false }); }
 clock(); setInterval(clock, 1000);
