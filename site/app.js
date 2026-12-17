@@ -99,7 +99,7 @@ function levels() {
 
 function todaysEvents() {
   const today = vnDate(Date.now());
-  return S.calendar.filter((e) => vnDate(e.ts) === today && isImportant(e));
+  return S.calendar.filter((e) => vnDate(e.ts) === today && goldRelevant(e));
 }
 
 function headlines() {
@@ -185,8 +185,9 @@ function renderMarket() {
 }
 
 function renderNews() {
-  const list = S.news.filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(en(n)));
-  $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p>${n.headline_en && n.headline_en !== n.headline ? `<div class="source">🇬🇧 ${esc(n.headline_en)}</div>` : ''}<div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin phù hợp từ nguồn đang kết nối.</div>';
+  const list = S.news.filter(goldNews).filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(en(n)));
+  $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p>${n.headline_en && n.headline_en !== n.headline ? `<div class="source">🇬🇧 ${esc(n.headline_en)}</div>` : ''}<div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin ảnh hưởng tới vàng.</div>';
+  const hidN = S.news.length - S.news.filter(goldNews).length; if (hidN > 0) $('news').innerHTML += `<div class="source">Đã ẩn ${hidN} tin không liên quan tới vàng.</div>`;
 }
 
 // ---------- economic calendar (TradingView-style) ----------
@@ -195,25 +196,28 @@ const flag = (c) => FLAG[c] || '🌐';
 const bars = (imp) => { const c = impactClass(imp); return `<span class="bars l${c === 'high' ? 3 : c === 'medium' ? 2 : 1}" title="${c === 'high' ? 'Quan trọng cao' : c === 'medium' ? 'Trung bình' : 'Thấp'}"><i></i><i></i><i></i></span>`; };
 // "Important" = High anywhere, or Medium for USD (gold is priced in USD).
 const isImportant = (e) => impactClass(e.impact) === 'high' || (e.country === 'USD' && impactClass(e.impact) === 'medium');
+// Gold-relevant: important USD releases, plus high-impact events of the big economies that move DXY / gold demand.
+const GOLD_CCY = ['EUR', 'GBP', 'JPY', 'CNY', 'CHF'];
+const goldRelevant = (e) => (e.country === 'USD' ? isImportant(e) : GOLD_CCY.includes(e.country) && impactClass(e.impact) === 'high');
 let calImp = 'imp', calDay = 0, calCcy = 'ALL';
 function nextEvent(list) { const now = Date.now(); return list.find((e) => e.ts > now); }
 function renderCalendar() {
   const now = Date.now();
-  const urgent = S.calendar.filter((e) => e.ts >= now - 5 * 60000 && e.ts <= now + 60 * 60000 && isImportant(e));
+  const urgent = S.calendar.filter((e) => e.ts >= now - 5 * 60000 && e.ts <= now + 60 * 60000 && goldRelevant(e));
   $('upcoming').textContent = urgent.length;
   const ccys = ['ALL', ...Object.keys(FLAG).filter((c) => S.calendar.some((e) => e.country === c))];
   $('ccy').innerHTML = ccys.map((c) => `<button class="chip ${c === calCcy ? 'on' : ''}" data-cc="${c}">${c === 'ALL' ? '🌐 Tất cả nước' : flag(c) + ' ' + c}</button>`).join('');
   $('ccy').querySelectorAll('[data-cc]').forEach((b) => (b.onclick = () => { calCcy = b.dataset.cc; renderCalendar(); }));
   const day = vnDate(now + calDay * 864e5);
-  const list = S.calendar.filter((e) => vnDate(e.ts) === day && (calImp === 'all' || isImportant(e)) && (calCcy === 'ALL' || e.country === calCcy));
-  const nx = nextEvent(S.calendar.filter((e) => (calImp === 'all' || isImportant(e)) && (calCcy === 'ALL' || e.country === calCcy)));
+  const list = S.calendar.filter((e) => vnDate(e.ts) === day && (calImp === 'all' || goldRelevant(e)) && (calCcy === 'ALL' || e.country === calCcy));
+  const nx = nextEvent(S.calendar.filter((e) => (calImp === 'all' || goldRelevant(e)) && (calCcy === 'ALL' || e.country === calCcy)));
   const d = new Date(day + 'T12:00:00Z'), wd = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'];
   const head = `<div class="dayh" style="margin-bottom:4px">${wd[d.getUTCDay()]}, ${+day.slice(8, 10)} tháng ${+day.slice(5, 7)}</div>`;
   $('calendar').innerHTML = head + (list.length ? list.map((e) => {
     const isNext = nx && e === nx, past = e.ts < now - 5 * 60000;
     const act = e.actual ? `<b>${esc(e.actual)}</b>` : isNext ? '<b class="soon">Sắp tới</b>' : past ? '<b>Đã công bố</b>' : '<b>—</b>';
     return `<div class="ce ${isNext ? 'next' : ''} ${past ? 'past' : ''}"><div class="tm">${hm(e.ts)}</div><div class="nm">${esc(e.event)}</div><div class="ic">${/^german/i.test(e.event) ? '🇩🇪' : /^french/i.test(e.event) ? '🇫🇷' : /^italian/i.test(e.event) ? '🇮🇹' : flag(e.country)} ${bars(e.impact)}</div><div class="cols"><div><span>Thực tế:</span>${act}</div><div><span>Dự báo:</span><b>${esc(e.estimate ?? '—')}</b></div><div><span>Trước đó:</span><b>${esc(e.prev ?? '—')}</b></div></div></div>`;
-  }).join('') : '<div class="empty">Không có sự kiện phù hợp trong ngày này.</div>') + `<div class="source">Nguồn: ${esc(S.calSource || '')}. Nguồn miễn phí không có số Thực tế; bấm nút TradingView bên dưới để xem số vừa công bố.</div>`;
+  }).join('') : '<div class="empty">Không có sự kiện phù hợp trong ngày này.</div>') + (calImp === 'imp' ? (() => { const hid = S.calendar.filter((e) => vnDate(e.ts) === day && (calCcy === 'ALL' || e.country === calCcy)).length - list.length; return hid > 0 ? `<div class="source">Đã ẩn ${hid} tin ít ảnh hưởng tới vàng · bấm "Tất cả" để xem.</div>` : ''; })() : '') + `<div class="source">Nguồn: ${esc(S.calSource || '')}. Nguồn miễn phí không có số Thực tế; bấm nút TradingView bên dưới để xem số vừa công bố.</div>`;
 }
 document.querySelectorAll('[data-ci]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-ci]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); calImp = b.dataset.ci; renderCalendar(); }));
 document.querySelectorAll('[data-cd]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-cd]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); calDay = +b.dataset.cd; renderCalendar(); }));
@@ -231,7 +235,7 @@ $('tvBtn').onclick = () => {
 let weekFilter = 'hm';
 function renderWeek() {
   const now = Date.now(), today = vnDate(now);
-  const ev = S.calendar.filter((e) => { const c = impactClass(e.impact); return weekFilter === 'all' || (weekFilter === 'h' ? c === 'high' : isImportant(e)); });
+  const ev = S.calendar.filter((e) => { const c = impactClass(e.impact); return weekFilter === 'all' || (weekFilter === 'h' ? c === 'high' && goldRelevant(e) : goldRelevant(e)); });
   if (!ev.length) { $('week').innerHTML = '<div class="empty">Không có sự kiện phù hợp trong tuần.</div>'; return; }
   const days = new Map();
   for (const e of ev) { const k = vnDate(e.ts); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
@@ -267,6 +271,8 @@ function renderInbox() {
   $('pushBtn').textContent = !('Notification' in window) ? 'Máy chưa hỗ trợ báo đẩy' : Notification.permission === 'granted' ? '✓ Đã bật báo trên máy' : 'Bật báo trên máy';
 }
 
+const GOLD_NEWS_RE = /\b(gold|xau|bullion|precious metals?|silver|fed|fomc|powell|federal reserve|dollar|dxy|greenback|treasur(y|ies)|yields?|inflation|cpi|pce|ppi|interest rates?|rate (cut|hike)s?|central banks?|ecb|boj|boe|pboc|safe.haven|geopolitic\w*|war|tariffs?|sanctions?|recession|jobs report|payrolls?|jobless)\b/i;
+const goldNews = (n) => GOLD_NEWS_RE.test(en(n));
 const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b|vàng/i;
 function checkAlerts() {
   const now = Date.now(), g = S.market?.gold;
@@ -296,7 +302,7 @@ function checkAlerts() {
     pushNote('nw_' + (n.url || n.headline), 'news', n.headline, `${n.source || ''}${n.summary ? ' · ' + n.summary.slice(0, 140) : ''}`, n.url, { ts: n.datetime ? n.datetime * 1000 : now, silent: firstRun });
   });
   // 3) Calendar reminders 60 and 15 min ahead (US high/medium)
-  S.calendar.filter(isImportant).forEach((e) => {
+  S.calendar.filter(goldRelevant).forEach((e) => {
     const mins = (e.ts - now) / 60000, pb = e.country === 'USD' ? playbook(e.event) : null;
     const hint = pb ? (pb[1] === 0 ? 'Diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ.' : pb[1] > 0 ? 'Cao hơn dự báo → USD mạnh → bất lợi cho vàng.' : 'Thấp hơn dự báo → USD mạnh → bất lợi cho vàng.') : '';
     for (const lead of [60, 15]) if (mins > 0 && mins <= lead && mins > lead - 45) pushNote(`ev_${lead}_${e.ts}_${e.event}`, 'event', `${lead === 15 ? '⏰ 15 phút nữa' : 'Trong 60 phút'}: ${flag(e.country)} ${e.event} (${hm(e.ts)})`, `Mức ${impactClass(e.impact) === 'high' ? 'Cao' : 'Trung bình'} · Dự báo ${e.estimate ?? '—'} · Trước ${e.prev ?? '—'}. ${hint}`);
