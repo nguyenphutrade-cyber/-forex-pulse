@@ -66,6 +66,9 @@ for (const n of goldNews) {
   once(id, { title: `📰 ${n.headline}`, message: `${n.source || ""}${n.summary ? " · " + n.summary.slice(0, 160) : ""}`, priority: 3, tags: ["newspaper"], click: n.url || SITE });
 }
 
+// One-time message so the person can confirm the subscription works.
+if (!st.welcome) { out.unshift({ title: "✅ Forex Pulse đã kết nối", message: "Bạn sẽ nhận báo giá vàng, tin vàng và nhắc lịch kinh tế tại đây.", priority: 3, tags: ["bell"] }); st.welcome = now; }
+
 // Send, then prune state older than 3 days.
 for (const m of out.slice(0, 8)) {
   try {
