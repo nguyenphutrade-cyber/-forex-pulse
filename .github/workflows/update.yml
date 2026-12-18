@@ -13,6 +13,9 @@ permissions:
   pages: write
   id-token: write
 
+env:
+  NTFY_TOPIC: forexpulse-1354ad6b1d3eb81c
+
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -33,6 +36,25 @@ jobs:
         run: node scripts/fetch-data.mjs site/data
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      - name: Restore alert state
+        uses: actions/cache/restore@v4
+        with:
+          path: .alert-state
+          key: alert-state-${{ github.run_id }}
+          restore-keys: alert-state-
+      - name: Send lock-screen alerts (ntfy)
+        run: mkdir -p .alert-state && node scripts/push-alerts.mjs site/data .alert-state/state.json
+        env:
+          NTFY_TOPIC: ${{ env.NTFY_TOPIC }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+      - name: Save alert state
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .alert-state
+          key: alert-state-${{ github.run_id }}
+      - name: Publish ntfy topic for the page
+        run: echo "{\"ntfyTopic\":\"$NTFY_TOPIC\"}" > site/data/config.json
       - name: Cache-bust app.js
         run: sed -i "s/__VERSION__/${GITHUB_SHA::7}/" site/index.html
       - uses: actions/configure-pages@v5

@@ -273,7 +273,8 @@ function pushNote(id, type, title, body, url, opts = {}) {
   if (opts.silent) return;
   const b = $('bell'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring');
   if ('Notification' in window && Notification.permission === 'granted') {
-    try { new Notification(`${ICON[type] || '🔔'} ${title}`, { body, tag: id }); } catch { /* iOS needs service worker; inbox still works */ }
+    const t = `${ICON[type] || '🔔'} ${title}`;
+    (navigator.serviceWorker ? navigator.serviceWorker.ready.then((r) => r.showNotification(t, { body, tag: id, icon: 'icon-192.png' })) : Promise.reject()).catch(() => { try { new Notification(t, { body, tag: id }); } catch { /* inbox still works */ } });
   }
 }
 function renderInbox() {
@@ -295,7 +296,11 @@ const saveSet = () => localStorage.setItem(SET_KEY, JSON.stringify(SET));
 function renderSettings() {
   const ck = (k, label, sub = '') => `<label class="st"><input type="checkbox" data-set="${k}" ${SET[k] ? 'checked' : ''}><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
   const sel = (k, opts) => `<select data-sel="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(SET[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   $('setPane').innerHTML = `
+    <div class="sg">📲 Báo ra màn hình khóa</div>
+    <div class="st"><span><b>Cách 1 · Luôn báo, kể cả khi tắt app (khuyên dùng)</b><small>Cài app miễn phí <b>ntfy</b> (App Store / Google Play) → bấm + → nhập chủ đề bên dưới → Subscribe. Máy chủ gửi báo giá vàng ±0,5%, phá mốc 25 USD, tin vàng mới, nhắc lịch trước 60 và 15 phút.</small>${NTFY ? `<div class="ntfy"><code>${esc(NTFY)}</code><button class="chip" id="cpTopic">Sao chép</button><a class="chip" href="https://ntfy.sh/${esc(NTFY)}" target="_blank" rel="noopener">Mở ntfy ↗</a></div>` : '<small>Đang tải chủ đề…</small>'}</span></div>
+    <div class="st"><span><b>Cách 2 · Báo từ app này</b><small>${standalone ? 'Bạn đang mở từ Màn hình chính.' : 'iPhone: mở trang bằng Safari → Chia sẻ → <b>Thêm vào MH chính</b> → mở Forex Pulse từ Màn hình chính.'} Rồi bấm <b>Bật báo trên máy</b>. Chỉ báo khi app đang mở hoặc vừa chạy nền.</small></span></div>
     <div class="sg">💰 Giá vàng</div>
     ${ck('price', 'Biến động mạnh', 'Báo khi giá chạy ' + sel('pricePct', [[0.3, '±0,3%'], [0.5, '±0,5%'], [1, '±1%']]) + ' từ lần báo trước')}
     ${ck('level', 'Phá mốc tròn', 'Mỗi ' + sel('levelStep', [[10, '10 USD'], [25, '25 USD'], [50, '50 USD']]))}
@@ -309,6 +314,7 @@ function renderSettings() {
     <div class="sg">🧭 Phân tích</div>
     ${ck('bias', 'Đánh giá xu hướng thay đổi')}
     <div class="source">Cài đặt lưu trên máy này.</div>`;
+  const cp = $('cpTopic'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(NTFY); cp.textContent = '✓ Đã chép'; } catch {} };
   $('setPane').querySelectorAll('[data-set]').forEach((i) => (i.onchange = () => { SET[i.dataset.set] = i.checked; saveSet(); }));
   $('setPane').querySelectorAll('[data-sel]').forEach((i) => (i.onchange = () => { const v = i.value; SET[i.dataset.sel] = isNaN(+v) ? v : +v; saveSet(); }));
   $('setPane').querySelectorAll('[data-ccy]').forEach((i) => (i.onchange = () => { SET.ccy[i.dataset.ccy] = i.checked; saveSet(); }));
@@ -418,6 +424,9 @@ $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(
 $('pushBtn').onclick = async () => { if (!('Notification' in window)) return; await Notification.requestPermission(); renderInbox(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
 $('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let NTFY = '';
+fetch('data/config.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) => { NTFY = c.ntfyTopic || ''; }).catch(() => {});
 renderInbox();
 document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
 
