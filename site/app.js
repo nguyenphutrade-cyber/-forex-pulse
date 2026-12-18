@@ -272,7 +272,7 @@ function pushNote(id, type, title, body, url, opts = {}) {
   inbox.push({ id, type, title, body, url: url || '', ts: opts.ts || Date.now(), read: !!opts.silent });
   if (opts.silent) return;
   const b = $('bell'); b.classList.remove('ring'); void b.offsetWidth; b.classList.add('ring');
-  if ('Notification' in window && Notification.permission === 'granted') {
+  if ('Notification' in window && Notification.permission === 'granted' && !pushOn()) {
     const t = `${ICON[type] || '🔔'} ${title}`;
     (navigator.serviceWorker ? navigator.serviceWorker.ready.then((r) => r.showNotification(t, { body, tag: id, icon: 'icon-192.png' })) : Promise.reject()).catch(() => { try { new Notification(t, { body, tag: id }); } catch { /* inbox still works */ } });
   }
@@ -282,7 +282,7 @@ function renderInbox() {
   $('badge').hidden = !unread; $('badge').textContent = unread > 99 ? '99+' : unread;
   const list = inbox.filter((n) => inboxFilter === 'all' || n.type === inboxFilter || (inboxFilter === 'price' && n.type === 'bias'));
   $('inboxList').innerHTML = list.length ? list.map((n) => `<div class="nt ${n.read ? '' : 'unread'}"><div class="ic">${ICON[n.type] || '🔔'}</div><div><strong>${esc(n.title)}</strong><p>${esc(n.body)}</p><div class="source">${new Date(n.ts).toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc ↗</a>` : ''}</div></div></div>`).join('') : '<div class="empty">Chưa có thông báo.</div>';
-  $('pushBtn').textContent = !('Notification' in window) ? 'Máy chưa hỗ trợ báo đẩy' : Notification.permission === 'granted' ? '✓ Đã bật báo trên máy' : 'Bật báo trên máy';
+  $('pushBtn').textContent = 'Notification' in window && typeof CFG !== 'undefined' && pushOn() ? '✓ Đã bật thông báo' : '🔔 Bật thông báo';
 }
 
 const GOLD_NEWS_RE = /\b(gold|xau|bullion|precious metals?|silver|fed|fomc|powell|federal reserve|dollar|dxy|greenback|treasur(y|ies)|yields?|inflation|cpi|pce|ppi|interest rates?|rate (cut|hike)s?|central banks?|ecb|boj|boe|pboc|safe.haven|geopolitic\w*|war|tariffs?|sanctions?|recession|jobs report|payrolls?|jobless)\b/i;
@@ -421,12 +421,46 @@ $('setBtn').onclick = () => { const sp = $('setPane'), on = sp.hidden; sp.hidden
 $('closeInbox').onclick = () => { $('inbox').hidden = true; };
 document.addEventListener('click', (ev) => { if (!$('inbox').hidden && !$('inbox').contains(ev.target)) $('inbox').hidden = true; });
 $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
-$('pushBtn').onclick = async () => { if (!('Notification' in window)) return; await Notification.requestPermission(); renderInbox(); };
+$('pushBtn').onclick = async () => { try { await enablePush(false); } catch (e) { alert('Không bật được: ' + e.message); } renderInbox(); renderPushBar(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
 $('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-let NTFY = '';
-fetch('data/config.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) => { NTFY = c.ntfyTopic || ''; }).catch(() => {});
+let NTFY = '', CFG = {};
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const b64ToU8 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
+const pushOn = () => localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') === CFG.vapidPublicKey && Notification.permission === 'granted';
+async function enablePush(silent) {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    if (!silent) alert(isIOS && !isStandalone() ? 'Trên iPhone: bấm nút Chia sẻ của Safari → "Thêm vào MH chính", mở Forex Pulse từ Màn hình chính rồi bấm lại nút này.' : 'Trình duyệt này chưa hỗ trợ thông báo đẩy.');
+    return false;
+  }
+  if (!CFG.vapidPublicKey || !CFG.subsTopic) { if (!silent) alert('Máy chủ thông báo đang khởi động, bạn thử lại sau ít phút.'); return false; }
+  const perm = silent ? Notification.permission : await Notification.requestPermission();
+  if (perm !== 'granted') { if (!silent) alert('Bạn chưa cho phép thông báo. Vào Cài đặt của máy → Thông báo → Forex Pulse để bật.'); return false; }
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && localStorage.getItem('fp_push_key') !== CFG.vapidPublicKey) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CFG.vapidPublicKey) });
+  await fetch(`https://ntfy.sh/${CFG.subsTopic}`, { method: 'POST', body: JSON.stringify({ sub: sub.toJSON(), key: CFG.vapidPublicKey }) });
+  localStorage.setItem('fp_push_key', CFG.vapidPublicKey);
+  if (!silent) alert('Đã bật thông báo. Trong vài phút bạn sẽ nhận tin "✅ Đã bật thông báo Forex Pulse".');
+  return true;
+}
+fetch('data/config.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) => {
+  CFG = c; NTFY = c.ntfyTopic || '';
+  // Server keys changed (or subscription lost): re-register quietly if permission was already given.
+  if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') !== c.vapidPublicKey) enablePush(true).catch(() => {});
+  renderInbox(); renderPushBar();
+}).catch(() => {});
+function renderPushBar() {
+  const el = $('pushBar'); if (!el) return;
+  const on = 'Notification' in window && pushOn();
+  el.hidden = false;
+  el.innerHTML = on ? '🔔 Thông báo đẩy đã bật trên máy này' : (isIOS && !isStandalone() ? '<span>📲 iPhone: bấm Chia sẻ → <b>Thêm vào MH chính</b>, mở Forex Pulse từ Màn hình chính rồi bấm <b>Bật thông báo</b>.</span>' : '<span>📲 Nhận báo giá vàng, tin vàng, lịch kinh tế ra màn hình khóa</span>') + `<button class="btn" id="pushBig">${on ? 'Gửi lại đăng ký' : '🔔 Bật thông báo'}</button>`;
+  if (on) el.innerHTML += '<button class="btn" id="pushBig" style="display:none"></button>';
+  const b = $('pushBig'); if (b) b.onclick = async () => { b.disabled = true; try { await enablePush(false); } finally { b.disabled = false; renderInbox(); renderPushBar(); } };
+}
 renderInbox();
 document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
 

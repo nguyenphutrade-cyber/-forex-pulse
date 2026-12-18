@@ -8,6 +8,7 @@ const STATE = process.argv[3] || ".alert-state/state.json";
 const TOPIC = process.env.NTFY_TOPIC;
 const SERVER = (process.env.NTFY_SERVER || "https://ntfy.sh").replace(/\/$/, "");
 const SITE = process.env.SITE_URL || "";
+const SUBS_TOPIC = process.env.SUBS_TOPIC; // where browsers drop their Web Push subscriptions
 if (!TOPIC) { console.log("NTFY_TOPIC not set, skipping alerts"); process.exit(0); }
 
 const load = async (f, d) => { try { return JSON.parse(await readFile(f, "utf8")); } catch { return d; } };
@@ -15,6 +16,26 @@ const market = await load(`${DATA}/market.json`, {});
 const cal = await load(`${DATA}/calendar.json`, { events: [] });
 const news = await load(`${DATA}/news.json`, { news: [] });
 const st = await load(STATE, { sent: {}, ref: null, lvl: null, seeded: false });
+st.subs ||= {};
+
+// ---------- Web Push (VAPID keys live only in the private Actions cache) ----------
+let webpush = null;
+try { webpush = (await import("web-push")).default; } catch { console.log("web-push not installed"); }
+if (webpush) {
+  if (!st.vapid) { st.vapid = webpush.generateVAPIDKeys(); console.log("Generated new VAPID keys"); }
+  webpush.setVapidDetails(SITE || "https://github.com", st.vapid.publicKey, st.vapid.privateKey);
+  if (SUBS_TOPIC) {
+    try {
+      const r = await fetch(`${SERVER}/${SUBS_TOPIC}/json?poll=1&since=all`);
+      for (const line of (await r.text()).split("\n")) {
+        if (!line.trim()) continue;
+        try { const m = JSON.parse(line); const d = JSON.parse(m.message); if (d.sub?.endpoint && d.key === st.vapid.publicKey) st.subs[d.sub.endpoint] = { sub: d.sub, at: m.time * 1000 }; } catch {}
+      }
+    } catch (e) { console.log("subs poll failed", e.message); }
+  }
+  console.log(`web push subscribers: ${Object.keys(st.subs).length}`);
+}
+await writeFile(`${DATA}/config.json`, JSON.stringify({ ntfyTopic: TOPIC, subsTopic: SUBS_TOPIC || "", vapidPublicKey: st.vapid?.publicKey || "" }));
 const now = Date.now();
 const out = [];
 
@@ -75,6 +96,16 @@ for (const m of out.slice(0, 8)) {
     const r = await fetch(SERVER, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ topic: TOPIC, click: SITE, ...m }) });
     console.log(r.status, m.title);
   } catch (e) { console.log("send failed", e.message); }
+  if (webpush) for (const [ep, { sub }] of Object.entries(st.subs)) {
+    try { await webpush.sendNotification(sub, JSON.stringify({ title: m.title, body: m.message, url: m.click || SITE, tag: m.title.slice(0, 40) }), { TTL: 3600, urgency: m.priority >= 4 ? "high" : "normal" }); }
+    catch (e) { if ([404, 410].includes(e.statusCode)) { delete st.subs[ep]; console.log("removed expired subscriber"); } else console.log("webpush failed", e.statusCode || e.message); }
+  }
+}
+// Welcome push for each new browser subscriber
+if (webpush) for (const [ep, v] of Object.entries(st.subs)) if (!v.welcomed) {
+  v.welcomed = now;
+  try { await webpush.sendNotification(v.sub, JSON.stringify({ title: "✅ Đã bật thông báo Forex Pulse", body: "Bạn sẽ nhận báo giá vàng, tin vàng và nhắc lịch kinh tế trên máy này.", url: SITE })); console.log("welcome push sent"); }
+  catch (e) { if ([404, 410].includes(e.statusCode)) delete st.subs[ep]; console.log("welcome failed", e.statusCode || e.message); }
 }
 for (const [id, t] of Object.entries(st.sent)) if (now - t > 3 * 864e5) delete st.sent[id];
 if (!st.seeded) console.log("First run: state seeded, nothing sent.");
