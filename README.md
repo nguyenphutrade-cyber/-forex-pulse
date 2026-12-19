@@ -24,6 +24,7 @@ Mỗi yếu tố cho điểm −1 (bất lợi cho vàng), 0, +1: DXY thay đổ
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.
 - Lịch Forex Factory không có số thực tế; nguồn công khai có thể thay đổi định dạng.
 - Thông báo trình duyệt chỉ hoạt động khi trang đang mở.
+- Báo giao phiên Âu (London mở cửa, ~14:00 VN mùa hè / 15:00 VN mùa đông): nếu từ lúc đó tới 6:00 sáng hôm sau có tin mức Cao ảnh hưởng vàng, bot gửi một thông báo liệt kê giờ ra tin.
 - Không kết nối MT5, không đặt lệnh. Không phải khuyến nghị đầu tư.
 
 ## Chạy tay

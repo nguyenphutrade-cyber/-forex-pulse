@@ -60,6 +60,22 @@ for (const [ts, list] of groups) {
   });
 }
 
+// 1b) Session handover (Á → Âu, London 08:00, ~14:00/15:00 VN): if high-impact gold news is due
+// between now and 06:00 VN next morning, send one heads-up per day.
+const londonHour = +new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hour12: false }).format(now) % 24;
+if (londonHour >= 8 && londonHour < 10) {
+  const vnDay = new Date(now).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+  const end = Date.parse(`${vnDay}T06:00:00+07:00`) + 864e5;
+  const strong = (cal.events || []).filter((e) => relevant(e) && imp(e) === "high" && e.ts > now && e.ts <= end);
+  if (strong.length) {
+    once(`handover_${vnDay}`, {
+      title: `🔔 Giao phiên Âu · tối nay có ${strong.length} tin mạnh`,
+      message: strong.map((e) => `${hm(e.ts)} ${FLAG[e.country] || ""} ${e.event} · DB ${e.estimate ?? "—"} · Trước ${e.prev ?? "—"}`).join("\n"),
+      priority: 4, tags: ["warning", "calendar"],
+    });
+  }
+}
+
 // 2) Gold price: ±0.5% from last alerted price, and crossing 25 USD levels.
 const p = market.gold?.price;
 if (Number.isFinite(p)) {

@@ -290,7 +290,7 @@ const goldNews = (n) => GOLD_NEWS_RE.test(n.headline_en || n.headline || '') || 
 const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b|vàng/i;
 // ---------- bell settings (saved on this device) ----------
 const SET_KEY = 'fp_bell_settings';
-const SET_DEF = { price: true, pricePct: 0.5, level: true, levelStep: 25, hilo: true, news: true, event: true, eventImp: 'gold', lead60: true, lead15: true, ccy: { USD: true, EUR: true, GBP: true, JPY: true, CNY: true, CHF: true }, bias: true };
+const SET_DEF = { price: true, pricePct: 0.5, level: true, levelStep: 25, hilo: true, news: true, event: true, eventImp: 'gold', lead60: true, lead15: true, handover: true, ccy: { USD: true, EUR: true, GBP: true, JPY: true, CNY: true, CHF: true }, bias: true };
 const SET = Object.assign({}, SET_DEF, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); SET.ccy = Object.assign({}, SET_DEF.ccy, SET.ccy || {});
 const saveSet = () => localStorage.setItem(SET_KEY, JSON.stringify(SET));
 function renderSettings() {
@@ -309,6 +309,7 @@ function renderSettings() {
     ${ck('news', 'Tin vàng mới')}
     <div class="sg">📅 Lịch kinh tế</div>
     ${ck('event', 'Nhắc trước giờ ra tin', sel('eventImp', [['high', 'Chỉ tin mức Cao'], ['gold', 'Cao + Vừa (ảnh hưởng vàng)']]))}
+    ${ck('handover', 'Báo lúc giao phiên Âu', 'Khoảng 14:00–15:00 (London mở cửa), nếu từ đó đến 6:00 sáng mai có tin mức Cao')}
     <div class="st row">${['lead60', 'lead15'].map((k) => `<label><input type="checkbox" data-set="${k}" ${SET[k] ? 'checked' : ''}> Trước ${k === 'lead60' ? 60 : 15} phút</label>`).join('')}</div>
     <div class="st row">${Object.keys(SET_DEF.ccy).map((c) => `<label><input type="checkbox" data-ccy="${c}" ${SET.ccy[c] ? 'checked' : ''}> ${flag(c)} ${c}</label>`).join('')}</div>
     <div class="sg">🧭 Phân tích</div>
@@ -353,6 +354,13 @@ function checkAlerts() {
     const hint = pb ? (pb[1] === 0 ? 'Diều hâu → bất lợi cho vàng; ôn hòa → hỗ trợ.' : pb[1] > 0 ? 'Cao hơn dự báo → USD mạnh → bất lợi cho vàng.' : 'Thấp hơn dự báo → USD mạnh → bất lợi cho vàng.') : '';
     for (const lead of [60, 15]) if (SET['lead' + lead] && mins > 0 && mins <= lead && mins > lead - 45) pushNote(`ev_${lead}_${e.ts}_${e.event}`, 'event', `${lead === 15 ? '⏰ 15 phút nữa' : 'Trong 60 phút'}: ${flag(e.country)} ${e.event} (${hm(e.ts)})`, `Mức ${impactClass(e.impact) === 'high' ? 'Cao' : 'Trung bình'} · Dự báo ${e.estimate ?? '—'} · Trước ${e.prev ?? '—'}. ${hint}`);
   });
+  // 3b) Session handover (Asia → Europe, London 08:00): heads-up when strong news is due tonight
+  const lh = +new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hour: '2-digit', hour12: false }).format(now) % 24;
+  if (SET.handover && lh >= 8 && lh < 12) {
+    const day = vnDate(now), end = Date.parse(`${day}T06:00:00+07:00`) + 864e5;
+    const strong = S.calendar.filter((e) => goldRelevant(e) && SET.ccy[e.country] && impactClass(e.impact) === 'high' && e.ts > now && e.ts <= end);
+    if (strong.length) pushNote(`handover_${day}`, 'event', `Giao phiên Âu · tối nay có ${strong.length} tin mạnh`, strong.map((e) => `${hm(e.ts)} ${flag(e.country)} ${e.event} (DB ${e.estimate ?? '—'})`).join(' · '));
+  }
   // 4) Bias change
   const v = S.verdict;
   if (v && v !== 'CHƯA ĐỦ DỮ LIỆU') { if (SET.bias && astate.bias && astate.bias !== v) pushNote(`bias_${now}`, 'bias', `Đánh giá đổi: ${astate.bias} → ${v}`, 'Theo quy tắc DXY, lợi suất, đà giá và sắc thái tin.'); astate.bias = v; }
