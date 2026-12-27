@@ -181,6 +181,53 @@ function renderMarket() {
   }
 }
 
+// ---------- sideway / trend filter (computed by scripts/regime.mjs on closed candles) ----------
+function regimeLabel(f) {
+  const up = f.dir === 'up', d = up ? 'TĂNG' : 'GIẢM', arrow = up ? '▲' : '▼';
+  if (f.state === 'trend') return { text: `${arrow} TREND ${d}`, cls: up ? 'bull' : 'bear', chip: up ? 'low' : 'high', hint: `ADX trên 25 và đang tăng: ưu tiên thuận chiều ${d.toLowerCase()}, tránh bắt đỉnh/đáy.` };
+  if (f.state === 'forming') return { text: `${arrow} CHỚM TREND ${d}`, cls: 'neu', chip: 'medium', hint: 'ADX từ 20 đến 25 và đang tăng: trend có thể đang hình thành, chờ ADX vượt 25.' };
+  if (f.state === 'fading') return { text: `${arrow} TREND ${d} CHỮNG LẠI`, cls: 'neu', chip: 'medium', hint: 'ADX còn trên 25 nhưng không tăng liên tiếp: chưa đủ điều kiện vào lệnh theo trend.' };
+  return { text: '↔ SIDEWAY', cls: 'neu', chip: 'medium', hint: 'ADX yếu: giá dễ dao động trong dải Bollinger, tránh vào lệnh theo trend.' };
+}
+function renderRegime() {
+  const r = S.market?.regime || {}, tfs = ['M15', 'H1', 'H4'].filter((t) => r[t]);
+  if (!tfs.length) { $('regime').innerHTML = '<div class="empty">Chưa lấy được dữ liệu nến.</div>'; return; }
+  const main = r.H1 && regimeLabel(r.H1);
+  const agree = r.H1?.state === 'trend' && r.H4 ? (r.H4.state === 'sideway' ? ' H4 đang sideway nên trend H1 kém chắc chắn.' : r.H4.dir === r.H1.dir ? ' H4 cùng chiều.' : ' H4 ngược chiều, cần thận trọng.') : '';
+  $('regime').innerHTML = (main ? `<div class="verdict ${main.cls}">H1: ${main.text}</div><div class="sub" style="margin-bottom:10px">${main.hint}${agree}</div>` : '') + tfs.map((t) => {
+    const f = r[t], l = regimeLabel(f), at = new Date(f.closedAt).toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
+    return `<div class="rg"><div class="rgh"><b>${t}</b><span class="impact ${l.chip}">${l.text}</span></div>
+      <div class="sub">ADX <b>${[...f.adx].reverse().map((v) => fmt(v, 1)).join(' → ')}</b> · +DI ${fmt(f.plusDI, 1)} / −DI ${fmt(f.minusDI, 1)}</div>
+      <div class="sub">Bollinger <b>${fmt(f.bb.low, 1)} – ${fmt(f.bb.up, 1)}</b> · giữa ${fmt(f.bb.mid, 1)}${f.squeeze ? ' · <span class="mid">đang co hẹp, dễ bứt phá</span>' : ''}</div>
+      <div class="source">Nến đóng lúc ${at}</div></div>`;
+  }).join('') + '<div class="source">Tính từ nến vàng tương lai GC=F, đã quy về giá spot, nên có thể lệch nhẹ so với MT5. Không phải tín hiệu lệnh.</div>';
+}
+
+// ---------- expected volatility, next 24h: recent range + usual range by hour + calendar ----------
+const nyParts = (ts) => Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', hour: '2-digit', hourCycle: 'h23' }).formatToParts(ts).map((p) => [p.type, p.value]));
+const goldOpen = ({ weekday: w, hour }) => { const h = +hour; return h !== 17 && w !== 'Sat' && !(w === 'Fri' && h > 17) && !(w === 'Sun' && h < 18); };
+function renderVol() {
+  const v = S.market?.volatility;
+  if (!v) { $('vol').innerHTML = '<div class="empty">Chưa lấy được dữ liệu nến.</div>'; return; }
+  const now = Date.now(), H = 3600e3, end = now + 24 * H;
+  const ev = S.calendar.filter((e) => goldRelevant(e) && e.ts > now && e.ts <= end), high = ev.filter((e) => impactClass(e.impact) === 'high');
+  const base = v.ratio > 1.2 ? 2 : v.ratio < 0.8 ? 0 : 1, lv = Math.min(2, base + (high.length ? 1 : 0));
+  const [name, cls] = [['THẤP', 'bull'], ['VỪA', 'neu'], ['CAO', 'bear']][lv];
+  const pct = Math.round(Math.abs(v.ratio - 1) * 100);
+  const start = Math.floor(now / H) * H;
+  const top = Array.from({ length: 24 }, (_, i) => start + i * H).map((ts) => ({ ts, ny: nyParts(ts) }))
+    .filter((x) => goldOpen(x.ny) && v.hours[+x.ny.hour] != null).map((x) => ({ ts: x.ts, r: v.hours[+x.ny.hour] }))
+    .sort((a, b) => b.r - a.r).slice(0, 3).sort((a, b) => a.ts - b.ts);
+  const serverDay = new Date(now + 7 * H).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+  const used = v.today.day === serverDay ? `<li>Phiên hôm nay đã chạy <b>${fmt(v.today.range, 0)} USD</b>, bằng ${Math.round((v.today.range / v.day.mid) * 100)}% biên độ ngày thường.</li>` : '';
+  const evText = !S.calendar.length ? 'Chưa tải được lịch tin.' : ev.length ? `${ev.length} tin ảnh hưởng vàng, ${high.length} tin mức Cao: ${(high.length ? high : ev).slice(0, 4).map((e) => `${hm(e.ts)} ${flag(e.country)} ${esc(e.event)}`).join('; ')}.` : 'Không có tin ảnh hưởng vàng.';
+  $('vol').innerHTML = `<div class="verdict ${cls}">Dự kiến biến động: ${name}</div><div class="brief"><ul>
+    <li>24 giờ giao dịch gần nhất: ${pct < 5 ? 'biên độ <b>ngang mức thường</b>' : `biên độ <b>${v.ratio > 1 ? 'cao' : 'thấp'} hơn thường ${pct}%</b>`}.</li>
+    <li>Một ngày thường chạy khoảng <b>${fmt(v.day.mid, 0)} USD</b> (một nửa số ngày nằm trong ${fmt(v.day.low, 0)}–${fmt(v.day.high, 0)} USD).</li>${used}
+    ${top.length ? `<li>Giờ hay chạy mạnh nhất sắp tới: ${top.map((x) => `<b>${hm(x.ts)}</b> (~${fmt(x.r, 0)} USD/giờ)`).join(', ')}.</li>` : '<li>Thị trường vàng nghỉ trong 24 giờ tới.</li>'}
+    <li>${evText}</li></ul></div><div class="source">Ước tính từ biên độ nến GC=F đã qua và lịch tin, chỉ nói mức độ, không dự báo chiều giá.</div>`;
+}
+
 function renderNews() {
   const list = S.news.filter(goldNews).filter((n) => filter === 'all' || (filter === 'gold' ? /gold|xau|bullion/i : /fed|dollar|usd|treasury|yield|inflation|rate/i).test(en(n)));
   $('news').innerHTML = list.length ? list.slice(0, 20).map((n) => `<div class="item"><div><strong>${esc(n.headline || 'Tin thị trường')}</strong><p>${esc(n.summary || '')}</p>${n.headline_en && n.headline_en !== n.headline ? `<div class="source">🇬🇧 ${esc(n.headline_en)}</div>` : ''}<div class="source">${esc(n.source || 'Nguồn')} · ${n.datetime ? new Date(n.datetime * 1000).toLocaleString('vi-VN', { timeZone: TZ }) : ''} ${n.url ? `· <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc nguồn ↗</a>` : ''}</div></div><span class="impact medium">TIN MỚI</span></div>`).join('') : '<div class="empty">Chưa có tin ảnh hưởng tới vàng.</div>';
@@ -405,7 +452,7 @@ async function liveGold() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { liveGold(); paint && loadData().then(paint); } });
 function paint(results) {
-  renderMarket(); if (S.calendar.length) { renderCalendar(); renderWeek(); } buildBrief(); checkAlerts();
+  renderMarket(); renderRegime(); renderVol(); if (S.calendar.length) { renderCalendar(); renderWeek(); } buildBrief(); checkAlerts();
   const ok = results.some((x) => x.status === 'fulfilled');
   $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
   $('connection').className = 'pill status ' + (ok ? 'ok' : '');

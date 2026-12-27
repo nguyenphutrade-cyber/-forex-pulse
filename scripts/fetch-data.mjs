@@ -1,6 +1,7 @@
 // Fetches market data from free, key-less sources and writes JSON files for the static site.
 // Runs on GitHub Actions every ~10 minutes. Node 20+, no dependencies.
 import { writeFile, mkdir } from "node:fs/promises";
+import { regime } from "./regime.mjs";
 
 const OUT = process.argv[2] || "site/data";
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; forex-pulse/1.0; +https://github.com)" };
@@ -19,12 +20,13 @@ async function get(url, type = "json", tries = 2) {
 }
 
 // ---------- Yahoo Finance chart (indices, futures, yields) ----------
-async function yahoo(symbol) {
-  let j;
+async function chart(symbol, interval, range) {
   for (const host of ["query1", "query2"]) {
-    try { j = await get(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=5d&interval=1d`); break; } catch (e) { if (host === "query2") throw e; }
+    try { return (await get(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${range}&interval=${interval}`)).chart.result[0]; } catch (e) { if (host === "query2") throw e; }
   }
-  const r = j.chart.result[0], m = r.meta, q = r.indicators.quote[0];
+}
+async function yahoo(symbol) {
+  const r = await chart(symbol, "1d", "5d"), m = r.meta, q = r.indicators.quote[0];
   const closes = (q.close || []).map((v, i) => ({ v, t: r.timestamp[i] })).filter((x) => x.v != null);
   const price = m.regularMarketPrice ?? closes.at(-1)?.v;
   // previous session close = last daily close whose bar is before the current session
@@ -44,6 +46,7 @@ async function gold() {
   if (fut?.price) {
     // Futures trade at a premium to spot. Shift futures levels by the current basis to estimate spot levels.
     const basis = spot.price - fut.price;
+    out.basis = basis;
     out.prevClose = fut.prevClose != null ? fut.prevClose + basis : null;
     out.high = fut.high != null ? Math.max(fut.high + basis, spot.price) : null;
     out.low = fut.low != null ? Math.min(fut.low + basis, spot.price) : null;
@@ -146,6 +149,11 @@ const [g, d, y, c, n] = await Promise.all([settle(gold), settle(() => yahoo("DX-
 
 const market = { fetchedAt: Date.now(), gold: g.ok ? g.v : null, dxy: null, yield10y: null, providers: {} };
 market.providers.gold = g.ok ? "ok" : g.e;
+if (g.ok && g.v.basis != null) { // without the basis, futures bands would not match spot prices
+  const r = await settle(async () => regime(await chart("GC=F", "15m", "60d"), g.v.basis));
+  if (r.ok) { market.regime = r.v.frames; market.volatility = r.v.vol; }
+  market.providers.regime = !r.ok ? r.e : Object.keys(r.v.errors).length ? r.v.errors : "ok";
+} else market.providers.regime = "thiếu giá GC=F hoặc giá spot";
 if (d.ok) market.dxy = { ...d.v, source: "ICE DXY (Yahoo Finance)" }; market.providers.dxy = d.ok ? "ok" : d.e;
 if (y.ok) {
   const k = y.v.price > 20 ? 10 : 1; // older Yahoo feeds quote ^TNX x10
