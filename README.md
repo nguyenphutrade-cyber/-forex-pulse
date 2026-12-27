@@ -12,7 +12,7 @@ Trang tin thị trường Forex/vàng tự động, chạy hoàn toàn miễn ph
 |---|---|
 | Giá vàng spot XAU/USD | gold-api.com |
 | Đỉnh/đáy ngày, đóng cửa trước | Yahoo Finance GC=F (đã trừ chênh lệch với spot, là ước tính) |
-| Nến M15, H1 (H4 ghép từ H1) cho bộ lọc sideway/trend | Yahoo Finance GC=F (Bollinger đã quy về giá spot) |
+| Nến M15 (H1, H4 ghép từ M15) cho bộ lọc sideway/trend | Yahoo Finance GC=F (Bollinger đã quy về giá spot) |
 | DXY | Yahoo Finance DX-Y.NYB |
 | Lợi suất Mỹ 10 năm | Yahoo Finance ^TNX |
 | Lịch kinh tế Mỹ | Forex Factory weekly JSON feed |
@@ -34,7 +34,7 @@ Mỗi yếu tố cho điểm −1 (bất lợi cho vàng), 0, +1: DXY thay đổ
 Bollinger không quyết định trạng thái; dải được ghi "co hẹp" khi độ rộng nằm trong 20% thấp nhất của 100 nến gần nhất. H4 ghép theo giờ server MT5 phổ biến (New York + 7 giờ).
 
 ## Biến động sắp tới (24 giờ)
-Mức nền so biên độ 24 nến H1 đã đóng gần nhất với biên độ trung bình 3 tháng của đúng các giờ đó: dưới 0,8 lần là Thấp, trên 1,2 lần là Cao, còn lại là Vừa. Có tin mức Cao ảnh hưởng vàng trong 24 giờ tới thì tăng một bậc. Biên độ ngày lấy trung vị 20 phiên gần nhất.
+Mức nền so biên độ 24 nến H1 đã đóng gần nhất với biên độ trung bình 60 ngày của đúng các giờ đó: dưới 0,8 lần là Thấp, trên 1,2 lần là Cao, còn lại là Vừa. Có tin mức Cao ảnh hưởng vàng trong 24 giờ tới thì tăng một bậc. Biên độ ngày lấy trung vị 20 phiên gần nhất.
 
 ## Giới hạn
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.

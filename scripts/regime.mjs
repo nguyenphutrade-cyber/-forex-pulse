@@ -16,18 +16,21 @@ export function toCandles(result, stepMs) {
 export const closedOnly = (candles, stepMs, feedTime, now) =>
   candles.filter((k) => feedTime >= k.t + stepMs || now >= k.t + stepMs + FEED_DELAY);
 
-// H1 -> H4 on the usual MT5 server clock (New York + 7h, so the day starts at 17:00 New York).
-const nyHour = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" });
-const nyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
-export function toH4(h1) {
+// M15 -> bigger candles. Yahoo's own hourly candles are misaligned or missing on early-close days.
+function merge(candles, start) {
   const out = [];
-  for (const k of h1) {
-    const t = k.t - ((+nyHour.format(k.t) + 7) % 4) * 60 * MIN, last = out.at(-1);
+  for (const k of candles) {
+    const t = start(k.t), last = out.at(-1);
     if (last?.t === t) { last.h = Math.max(last.h, k.h); last.l = Math.min(last.l, k.l); last.c = k.c; }
     else out.push({ ...k, t });
   }
   return out;
 }
+export const toH1 = (m15) => merge(m15, (t) => t - (t % (60 * MIN)));
+// H1 -> H4 on the usual MT5 server clock (New York + 7h, so the day starts at 17:00 New York).
+const nyHour = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" });
+const nyDate = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
+export const toH4 = (h1) => merge(h1, (t) => t - ((+nyHour.format(t) + 7) % 4) * 60 * MIN);
 
 export function adx(candles, n = ADX_N) {
   const out = []; let tr = 0, up = 0, dn = 0, dxSum = 0, prev = null;
@@ -94,18 +97,14 @@ export function volatility(h1, closed) {
   };
 }
 
-// load(interval, range) returns a Yahoo chart result. One timeframe failing does not hide the others.
-export async function regime(load, basis = 0, now = Date.now()) {
-  const frames = {}, errors = {};
-  const H = 60 * MIN;
-  const closed = (r, k, step) => closedOnly(k, step, (r.meta.regularMarketTime || 0) * 1000, now);
-  const add = (tf, fn) => { try { frames[tf] = fn(); } catch (e) { errors[tf] = e.message; } };
-  const [m15, h1] = await Promise.allSettled([load("15m", "1mo"), load("60m", "3mo")]);
-  const val = (r) => { if (r.status === "rejected") throw r.reason; return r.value; };
-  add("M15", () => { const r = val(m15); return classify(closed(r, toCandles(r, 15 * MIN), 15 * MIN), 15 * MIN, basis); });
-  add("H1", () => { const r = val(h1); return classify(closed(r, toCandles(r, H), H), H, basis); });
-  add("H4", () => { const r = val(h1); return classify(closed(r, toH4(toCandles(r, H)), 4 * H), 4 * H, basis); });
+// m15 = Yahoo chart result with 15-minute candles. One timeframe failing does not hide the others.
+export function regime(m15, basis = 0, now = Date.now()) {
+  const frames = {}, errors = {}, H = 60 * MIN, feedTime = (m15.meta.regularMarketTime || 0) * 1000;
+  const k15 = toCandles(m15, 15 * MIN), h1 = toH1(k15), h1Closed = closedOnly(h1, H, feedTime, now);
+  for (const [tf, candles, step] of [["M15", k15, 15 * MIN], ["H1", h1, H], ["H4", toH4(h1), 4 * H]]) {
+    try { frames[tf] = classify(closedOnly(candles, step, feedTime, now), step, basis); } catch (e) { errors[tf] = e.message; }
+  }
   let vol = null;
-  try { const r = val(h1), k = toCandles(r, H); vol = volatility(k, closed(r, k, H)); } catch (e) { errors.vol = e.message; }
+  try { vol = volatility(h1, h1Closed); } catch (e) { errors.vol = e.message; }
   return { frames, vol, errors };
 }

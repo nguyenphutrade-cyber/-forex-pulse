@@ -150,10 +150,9 @@ const [g, d, y, c, n] = await Promise.all([settle(gold), settle(() => yahoo("DX-
 const market = { fetchedAt: Date.now(), gold: g.ok ? g.v : null, dxy: null, yield10y: null, providers: {} };
 market.providers.gold = g.ok ? "ok" : g.e;
 if (g.ok && g.v.basis != null) { // without the basis, futures bands would not match spot prices
-  const { frames, vol, errors } = await regime((interval, range) => chart("GC=F", interval, range), g.v.basis);
-  market.regime = frames;
-  market.volatility = vol;
-  market.providers.regime = Object.keys(errors).length ? errors : "ok";
+  const r = await settle(async () => regime(await chart("GC=F", "15m", "60d"), g.v.basis));
+  if (r.ok) { market.regime = r.v.frames; market.volatility = r.v.vol; }
+  market.providers.regime = !r.ok ? r.e : Object.keys(r.v.errors).length ? r.v.errors : "ok";
 } else market.providers.regime = "thiếu giá GC=F hoặc giá spot";
 if (d.ok) market.dxy = { ...d.v, source: "ICE DXY (Yahoo Finance)" }; market.providers.dxy = d.ok ? "ok" : d.e;
 if (y.ok) {
