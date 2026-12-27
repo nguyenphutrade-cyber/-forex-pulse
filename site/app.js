@@ -476,12 +476,14 @@ const pushOn = () => 'Notification' in window && !!localStorage.getItem('fp_push
 const PREFS_SENT = 'fp_prefs_sent';
 async function register(sub) {
   const prefs = JSON.stringify(SET);
-  const r = await fetch(`https://ntfy.sh/${CFG.subsTopic}`, { method: 'POST', body: JSON.stringify({ sub: sub.toJSON(), key: CFG.vapidPublicKey, prefs: SET }) });
+  let r;
+  try { r = await fetch(`${CFG.pushApi}/subs`, { method: 'POST', body: JSON.stringify({ sub: sub.toJSON(), key: CFG.vapidPublicKey, prefs: SET }) }); }
+  catch { throw Error('không kết nối được máy chủ thông báo, bạn thử lại sau.'); }
   if (!r.ok) throw Error('máy chủ thông báo không nhận (' + r.status + ')');
   localStorage.setItem(PREFS_SENT, prefs);
 }
 async function syncPrefs() {
-  if (!pushOn() || !CFG.subsTopic || localStorage.getItem(PREFS_SENT) === JSON.stringify(SET)) return;
+  if (!pushOn() || !CFG.pushApi || localStorage.getItem(PREFS_SENT) === JSON.stringify(SET)) return;
   const note = $('setNote');
   try {
     const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (!sub) return;
@@ -491,7 +493,11 @@ async function syncPrefs() {
 }
 async function disablePush() {
   const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
-  if (sub) await sub.unsubscribe(); // the bot drops this device when the push service reports it gone
+  if (sub) {
+    await sub.unsubscribe();
+    // Best effort: the bot also drops this device once the push service reports it gone.
+    if (CFG.pushApi) fetch(`${CFG.pushApi}/subs`, { method: 'DELETE', body: JSON.stringify({ endpoint: sub.endpoint }) }).catch(() => {});
+  }
   localStorage.removeItem('fp_push_key'); localStorage.removeItem(PREFS_SENT);
 }
 async function enablePush(silent) {
@@ -499,7 +505,7 @@ async function enablePush(silent) {
     if (!silent) alert(isIOS && !isStandalone() ? 'Trên iPhone: bấm nút Chia sẻ của Safari → "Thêm vào MH chính", mở Forex Pulse từ Màn hình chính rồi bấm lại nút này.' : 'Trình duyệt này chưa hỗ trợ thông báo đẩy.');
     return false;
   }
-  if (!CFG.vapidPublicKey || !CFG.subsTopic) { if (!silent) alert('Máy chủ thông báo đang khởi động, bạn thử lại sau ít phút.'); return false; }
+  if (!CFG.vapidPublicKey || !CFG.pushApi) { if (!silent) alert('Báo ra màn hình khóa đang được cài đặt, bạn thử lại sau.'); return false; }
   const perm = silent ? Notification.permission : await Notification.requestPermission();
   if (perm !== 'granted') { if (!silent) alert('Bạn chưa cho phép thông báo. Vào Cài đặt của máy → Thông báo → Forex Pulse để bật.'); return false; }
   const reg = await navigator.serviceWorker.ready;
