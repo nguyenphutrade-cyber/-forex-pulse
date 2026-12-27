@@ -273,10 +273,12 @@ document.querySelectorAll('[data-wk]').forEach((b) => (b.onclick = () => { docum
 
 // ---------- bell / inbox ----------
 const INBOX_KEY = 'fp_inbox', STATE_KEY = 'fp_alert_state';
-let inbox = JSON.parse(localStorage.getItem(INBOX_KEY) || '[]');
+const INBOX_DAYS = 7;
+const recent = (list) => list.filter((n) => Date.now() - n.ts < INBOX_DAYS * 864e5);
+let inbox = recent(JSON.parse(localStorage.getItem(INBOX_KEY) || '[]'));
 const astate = JSON.parse(localStorage.getItem(STATE_KEY) || '{}');
 let inboxFilter = 'all', firstRun = !localStorage.getItem(INBOX_KEY);
-const saveInbox = () => { inbox = inbox.sort((a, b) => b.ts - a.ts).slice(0, 80); localStorage.setItem(INBOX_KEY, JSON.stringify(inbox)); localStorage.setItem(STATE_KEY, JSON.stringify(astate)); renderInbox(); };
+const saveInbox = () => { inbox = recent(inbox).sort((a, b) => b.ts - a.ts).slice(0, 80); localStorage.setItem(INBOX_KEY, JSON.stringify(inbox)); localStorage.setItem(STATE_KEY, JSON.stringify(astate)); renderInbox(); };
 const ICON = { price: '💰', news: '📰', event: '📅', bias: '🧭' };
 function pushNote(id, type, title, body, url, opts = {}) {
   if (inbox.some((n) => n.id === id)) return;
@@ -336,7 +338,7 @@ function renderSettings() {
   $('pushSw').onchange = async (ev) => {
     const i = ev.target; i.disabled = true;
     try { if (i.checked) await enablePush(false); else await disablePush(); } catch (e) { alert('Không đổi được: ' + e.message); }
-    renderSettings(); renderPushBar();
+    renderSettings();
   };
 }
 
@@ -436,8 +438,6 @@ function paint(results) {
   const ok = results.some((x) => x.status === 'fulfilled');
   $('connection').textContent = ok ? '● Đã kết nối dữ liệu' : '● Chưa có dữ liệu';
   $('connection').className = 'pill status ' + (ok ? 'ok' : '');
-  const f = S.market?.fetchedAt;
-  $('banner').textContent = 'Dữ liệu thị trường cập nhật lúc ' + (f ? new Date(f).toLocaleString('vi-VN', { timeZone: TZ }) : '—') + ' (tự động ~10 phút/lần). Giá vàng spot chạy liên tục mỗi 5 giây khi trang mở.';
 }
 async function refreshAll() { $('connection').textContent = '● Đang cập nhật'; const r = await loadData(); paint(r); liveGold(); }
 
@@ -448,6 +448,7 @@ function showTab(tab) {
   document.querySelectorAll('[data-tab]').forEach((el) => el.classList.toggle('off', !el.dataset.tab.split(' ').includes(tab)));
   document.querySelectorAll('[data-go]').forEach((b) => { const on = b.dataset.go === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
   history.replaceState(null, '', tab === 'home' ? location.pathname + location.search : '#' + tab);
+  showSettings(false);
   if (tab === 'cal' && S.calendar.length) renderWeek(); // the day slider can only position itself while visible
 }
 document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { showTab(b.dataset.go); scrollTo(0, 0); }));
@@ -456,6 +457,12 @@ showTab(location.hash.slice(1));
 $('refresh').onclick = refreshAll;
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(S.briefText || ''); $('copy').textContent = '✅ Đã sao chép'; } catch { $('copy').textContent = '⚠️ Không sao chép được'; } setTimeout(() => ($('copy').textContent = '📋 Sao chép bản tin'), 2000); };
 $('bell').onclick = () => { showTab('noti'); $('inbox').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
+function showSettings(on) {
+  $('setPane').hidden = !on; $('inboxBar').hidden = $('inboxList').hidden = on;
+  $('notiTitle').textContent = on ? 'Cài đặt thông báo' : 'Thông báo vàng';
+  $('setBtn').lastElementChild.textContent = on ? 'Xong' : 'Cài đặt'; $('setBtn').classList.toggle('on', on); $('setBtn').setAttribute('aria-expanded', on);
+}
+$('setBtn').onclick = () => { showSettings($('setPane').hidden); scrollTo(0, 0); };
 $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
 $('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
@@ -508,15 +515,8 @@ fetch('data/config.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) 
   CFG = c; NTFY = c.ntfyTopic || '';
   // Server keys changed (or subscription lost): re-register quietly if permission was already given.
   if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') !== c.vapidPublicKey) enablePush(true).catch(() => {});
-  renderInbox(); renderPushBar(); renderSettings(); syncPrefs();
+  renderInbox(); renderSettings(); syncPrefs();
 }).catch(() => {});
-function renderPushBar() {
-  const el = $('pushBar'); if (!el) return;
-  const on = pushOn();
-  el.hidden = on; if (on) return;
-  el.innerHTML = (isIOS && !isStandalone() ? '<span>📲 iPhone: bấm Chia sẻ → <b>Thêm vào MH chính</b>, mở Forex Pulse từ Màn hình chính rồi bấm <b>Bật thông báo</b>.</span>' : '<span>📲 Nhận báo giá vàng, tin vàng, lịch kinh tế ra màn hình khóa</span>') + '<button class="btn" id="pushBig">🔔 Bật thông báo</button>';
-  const b = $('pushBig'); b.onclick = async () => { b.disabled = true; try { await enablePush(false); } catch (e) { alert('Không bật được: ' + e.message); } finally { b.disabled = false; renderSettings(); renderPushBar(); } };
-}
 renderInbox(); renderSettings();
 document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
 
