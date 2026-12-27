@@ -15,7 +15,7 @@ permissions:
 
 env:
   NTFY_TOPIC: forexpulse-1354ad6b1d3eb81c
-  SUBS_TOPIC: forexpulse-subs-e512bff0ff084c78
+  PUSH_API: ""   # URL of the deployed worker/ (Cloudflare), empty until it is set up
 
 concurrency:
   group: pages
@@ -49,7 +49,7 @@ jobs:
           mkdir -p .alert-state && node scripts/push-alerts.mjs site/data .alert-state/state.json
         env:
           NTFY_TOPIC: ${{ env.NTFY_TOPIC }}
-          SUBS_TOPIC: ${{ env.SUBS_TOPIC }}
+          PUSH_API: ${{ env.PUSH_API }}
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
       - name: Save alert state
         if: always()

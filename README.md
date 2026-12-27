@@ -37,7 +37,9 @@ Bollinger không quyết định trạng thái; dải được ghi "co hẹp" kh
 Mức nền so biên độ 24 nến H1 đã đóng gần nhất với biên độ trung bình 60 ngày của đúng các giờ đó: dưới 0,8 lần là Thấp, trên 1,2 lần là Cao, còn lại là Vừa. Có tin mức Cao ảnh hưởng vàng trong 24 giờ tới thì tăng một bậc. Biên độ ngày lấy trung vị 20 phiên gần nhất.
 
 ## Thông báo
-Các công tắc trong mục Thông báo lưu trên từng máy và được gửi cho bot cùng đăng ký Web Push, nên máy nào chỉ nhận loại đang bật trên máy đó (`readPrefs`, `alertsFor` trong `scripts/push-alerts.mjs`). Đổi công tắc có hiệu lực ở lần bot chạy kế tiếp. Kênh ntfy dùng chung cho mọi người nên không theo công tắc. Quy tắc đánh giá xu hướng nằm ở `site/bias.js`, dùng chung cho trang và bot.
+Các công tắc trong mục Thông báo lưu trên từng máy và được gửi cho bot cùng đăng ký Web Push, nên máy nào chỉ nhận loại đang bật trên máy đó (`readPrefs`, `alertsFor` trong `scripts/push-alerts.mjs`). Đổi công tắc có hiệu lực ở lần bot chạy kế tiếp. 
+
+Đăng ký được lưu ở một Cloudflare Worker nhỏ trong `worker/` (KV, gói miễn phí), vì ntfy.sh chặn yêu cầu gửi từ trang web; địa chỉ của nó đặt ở `PUSH_API` trong `update.yml`. Danh sách máy chỉ bot đọc được, nhờ chữ ký bằng khóa VAPID. Kênh ntfy dùng chung cho mọi người nên không theo công tắc. Quy tắc đánh giá xu hướng nằm ở `site/bias.js`, dùng chung cho trang và bot.
 
 ## Giới hạn
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.

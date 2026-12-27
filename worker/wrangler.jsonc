@@ -1,0 +1,7 @@
+{
+  "name": "forex-pulse-push",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "kv_namespaces": [{ "binding": "SUBS" }],
+  "vars": { "SITE_URL": "https://nguyenphutrade-cyber.github.io/-forex-pulse" }
+}
