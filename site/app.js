@@ -46,45 +46,9 @@ const PLAYBOOK = [
 const playbook = (name) => PLAYBOOK.find(([re]) => re.test(name || ''));
 
 // ---------- analysis ----------
-function factorRows() {
-  const g = S.market?.gold, y = S.market?.yield10y, d = S.dxy?.dxy;
-  const rows = []; let score = 0, counted = 0;
-  if (d && Number.isFinite(d.changePct)) {
-    const c = d.changePct, s = c > 0.15 ? -1 : c < -0.15 ? 1 : 0; score += s; counted++;
-    rows.push(['DXY ' + fmt(d.price, 2) + ` (${sign(c)}%)`, s < 0 ? 'USD tăng' : s > 0 ? 'USD giảm' : 'USD đi ngang', s]);
-  } else rows.push(['DXY', 'Chưa có dữ liệu', null]);
-  if (y && Number.isFinite(y.changeBp)) {
-    const b = y.changeBp, s = b >= 3 ? -1 : b <= -3 ? 1 : 0; score += s; counted++;
-    rows.push([`Lợi suất Mỹ 10 năm ${fmt(y.value, 2)}% (${b >= 0 ? '+' : ''}${b} bp)`, s < 0 ? 'Lợi suất tăng' : s > 0 ? 'Lợi suất giảm' : 'Ít thay đổi', s]);
-  } else rows.push(['Lợi suất Mỹ 10 năm', 'Chưa có dữ liệu', null]);
-  if (g && Number.isFinite(g.changePct)) {
-    const c = g.changePct, s = c <= -0.5 ? -1 : c >= 0.5 ? 1 : 0; score += s; counted++;
-    rows.push([`Đà giá vàng (${sign(c)}% so với đóng cửa trước)`, s < 0 ? 'Áp lực bán' : s > 0 ? 'Lực mua' : 'Tích lũy', s]);
-  } else rows.push(['Đà giá vàng', 'Chưa có dữ liệu', null]);
-  const t = newsTone();
-  if (t.total) {
-    const s = t.score <= -2 ? -1 : t.score >= 2 ? 1 : 0; score += s; counted++;
-    rows.push([`Sắc thái tin tức (${t.hawk} tin USD/lợi suất mạnh · ${t.dove} tin hỗ trợ vàng)`, s < 0 ? 'Nghiêng diều hâu' : s > 0 ? 'Nghiêng bồ câu' : 'Trung tính', s]);
-  }
-  return { rows, score, counted };
-}
-
-function newsTone() {
-  const hawk = /(rate hike|hawkish|hike rates|dollar (rises|gains|strengthens|jumps)|yields? (rise|climb|jump|surge)|strong (jobs|data)|hot inflation|gold (falls|drops|slides|slumps|retreats))/i;
-  const dove = /(rate cut|dovish|cut rates|dollar (falls|slips|weakens|drops)|yields? (fall|drop|slide|ease)|weak (jobs|data)|safe.haven|gold (rises|gains|climbs|jumps|rallies))/i;
-  let h = 0, d = 0;
-  for (const n of S.news.slice(0, 40)) { const t = en(n); if (hawk.test(t)) h++; if (dove.test(t)) d++; }
-  return { hawk: h, dove: d, total: h + d, score: d - h };
-}
-
-function verdict(score, counted) {
-  if (!counted) return ['CHƯA ĐỦ DỮ LIỆU', 'neu'];
-  if (score <= -2) return ['BẤT LỢI CHO VÀNG', 'bear'];
-  if (score === -1) return ['NGHIÊNG GIẢM', 'bear'];
-  if (score === 0) return ['TRUNG TÍNH / HAI CHIỀU', 'neu'];
-  if (score === 1) return ['NGHIÊNG TĂNG', 'bull'];
-  return ['THUẬN LỢI CHO VÀNG', 'bull'];
-}
+// Rules live in bias.js, shared with the alert bot.
+const factorRows = () => FPBias.factorRows(S.market, S.news);
+const { verdict } = FPBias;
 
 function levels() {
   const g = S.market?.gold; if (!g?.price) return [];
@@ -329,7 +293,6 @@ function renderInbox() {
   for (const b of [$('badge'), $('navBadge')]) { b.hidden = !unread; b.textContent = unread > 99 ? '99+' : unread; }
   const list = inbox.filter((n) => inboxFilter === 'all' || n.type === inboxFilter || (inboxFilter === 'price' && n.type === 'bias'));
   $('inboxList').innerHTML = list.length ? list.map((n) => `<div class="nt ${n.read ? '' : 'unread'}"><div class="ic">${ICON[n.type] || '🔔'}</div><div><strong>${esc(n.title)}</strong><p>${esc(n.body)}</p><div class="source">${new Date(n.ts).toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc ↗</a>` : ''}</div></div></div>`).join('') : '<div class="empty">Chưa có thông báo.</div>';
-  $('pushBtn').textContent = 'Notification' in window && typeof CFG !== 'undefined' && pushOn() ? '✓ Đã bật thông báo' : '🔔 Bật thông báo';
 }
 
 const GOLD_NEWS_RE = /\b(gold|xau|bullion|precious metals?|silver|fed|fomc|powell|federal reserve|dollar|dxy|greenback|treasur(y|ies)|yields?|inflation|cpi|pce|ppi|interest rates?|rate (cut|hike)s?|central banks?|ecb|boj|boe|pboc|safe.haven|geopolitic\w*|war|tariffs?|sanctions?|recession|jobs report|payrolls?|jobless)\b/i;
@@ -339,17 +302,17 @@ const GOLD_RE = /\b(gold|xau|bullion|precious metals?|spot gold)\b|vàng/i;
 const SET_KEY = 'fp_bell_settings';
 const SET_DEF = { price: true, pricePct: 0.5, level: true, levelStep: 25, hilo: true, news: true, event: true, eventImp: 'gold', lead60: true, lead15: true, ccy: { USD: true, EUR: true, GBP: true, JPY: true, CNY: true, CHF: true }, bias: true };
 const SET = Object.assign({}, SET_DEF, JSON.parse(localStorage.getItem(SET_KEY) || '{}')); SET.ccy = Object.assign({}, SET_DEF.ccy, SET.ccy || {});
-const saveSet = () => localStorage.setItem(SET_KEY, JSON.stringify(SET));
+const saveSet = () => { localStorage.setItem(SET_KEY, JSON.stringify(SET)); clearTimeout(saveSet.t); saveSet.t = setTimeout(syncPrefs, 1500); };
+const BELLS = ['price', 'level', 'hilo', 'news', 'event', 'bias'];
 function renderSettings() {
-  const ck = (k, label, sub = '') => `<label class="st"><input type="checkbox" data-set="${k}" ${SET[k] ? 'checked' : ''}><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span></label>`;
-  const sel = (k, opts) => `<select data-sel="${k}">${opts.map(([v, t]) => `<option value="${v}" ${String(SET[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  const sw = (attr, on, label, sub = '') => `<label class="st"><span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" class="sw" ${attr} ${on ? 'checked' : ''}></label>`;
+  const ck = (k, label, sub) => sw(`data-set="${k}"`, SET[k], label, sub);
+  const sel = (k, opts) => `<select data-sel="${k}" aria-label="Mức báo">${opts.map(([v, t]) => `<option value="${v}" ${String(SET[k]) === String(v) ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+  const push = pushOn();
   $('setPane').innerHTML = `
-    <div class="sg">📲 Báo ra màn hình khóa</div>
-    <div class="st"><span><b>Cách 1 · Luôn báo, kể cả khi tắt app (khuyên dùng)</b><small>Cài app miễn phí <b>ntfy</b> (App Store / Google Play) → bấm + → nhập chủ đề bên dưới → Subscribe. Máy chủ gửi báo giá vàng ±0,5%, phá mốc 25 USD, tin vàng mới, nhắc lịch trước 60 và 15 phút.</small>${NTFY ? `<div class="ntfy"><code>${esc(NTFY)}</code><button class="chip" id="cpTopic">Sao chép</button><a class="chip" href="https://ntfy.sh/${esc(NTFY)}" target="_blank" rel="noopener">Mở ntfy ↗</a></div>` : '<small>Đang tải chủ đề…</small>'}</span></div>
-    <div class="st"><span><b>Cách 2 · Báo từ app này</b><small>${standalone ? 'Bạn đang mở từ Màn hình chính.' : 'iPhone: mở trang bằng Safari → Chia sẻ → <b>Thêm vào MH chính</b> → mở Forex Pulse từ Màn hình chính.'} Rồi bấm <b>Bật báo trên máy</b>. Chỉ báo khi app đang mở hoặc vừa chạy nền.</small></span></div>
+    ${sw('id="pushSw"', push, '📱 Báo ra màn hình khóa', push ? 'Đang bật trên máy này, nhận được cả khi đã tắt app.' : 'Đang tắt: chỉ báo trong app. Gạt để bật, rồi chọn Cho phép.')}
     <div class="sg">💰 Giá vàng</div>
-    ${ck('price', 'Biến động mạnh', 'Báo khi giá chạy ' + sel('pricePct', [[0.3, '±0,3%'], [0.5, '±0,5%'], [1, '±1%']]) + ' từ lần báo trước')}
+    ${ck('price', 'Biến động mạnh', 'Khi giá chạy ' + sel('pricePct', [[0.3, '±0,3%'], [0.5, '±0,5%'], [1, '±1%']]) + ' từ lần báo trước')}
     ${ck('level', 'Phá mốc tròn', 'Mỗi ' + sel('levelStep', [[10, '10 USD'], [25, '25 USD'], [50, '50 USD']]))}
     ${ck('hilo', 'Đỉnh / đáy mới trong ngày')}
     <div class="sg">📰 Tin tức</div>
@@ -360,11 +323,20 @@ function renderSettings() {
     <div class="st row">${Object.keys(SET_DEF.ccy).map((c) => `<label><input type="checkbox" data-ccy="${c}" ${SET.ccy[c] ? 'checked' : ''}> ${flag(c)} ${c}</label>`).join('')}</div>
     <div class="sg">🧭 Phân tích</div>
     ${ck('bias', 'Đánh giá xu hướng thay đổi')}
-    <div class="source">Cài đặt lưu trên máy này.</div>`;
+    <div class="ia2"><button class="chip" id="allOn">Bật tất cả</button><button class="chip" id="allOff">Tắt tất cả</button></div>
+    <div class="source" id="setNote">${push ? 'Thay đổi áp dụng cho màn hình khóa sau khoảng 10 phút.' : 'Cài đặt lưu trên máy này.'}</div>
+    ${NTFY ? `<details class="ntfyd"><summary>Cách khác: nhận qua app ntfy</summary><small>Cài app ntfy → bấm + → nhập chủ đề bên dưới. Kênh này dùng chung nên luôn gửi đủ, không theo các công tắc ở trên.</small><div class="ntfy"><code>${esc(NTFY)}</code><button class="chip" id="cpTopic">Sao chép</button><a class="chip" href="https://ntfy.sh/${esc(NTFY)}" target="_blank" rel="noopener">Mở ntfy ↗</a></div></details>` : ''}`;
   const cp = $('cpTopic'); if (cp) cp.onclick = async () => { try { await navigator.clipboard.writeText(NTFY); cp.textContent = '✓ Đã chép'; } catch {} };
-  $('setPane').querySelectorAll('[data-set]').forEach((i) => (i.onchange = () => { SET[i.dataset.set] = i.checked; saveSet(); }));
-  $('setPane').querySelectorAll('[data-sel]').forEach((i) => (i.onchange = () => { const v = i.value; SET[i.dataset.sel] = isNaN(+v) ? v : +v; saveSet(); }));
-  $('setPane').querySelectorAll('[data-ccy]').forEach((i) => (i.onchange = () => { SET.ccy[i.dataset.ccy] = i.checked; saveSet(); }));
+  const pane = $('setPane');
+  pane.querySelectorAll('[data-set]').forEach((i) => (i.onchange = () => { SET[i.dataset.set] = i.checked; saveSet(); }));
+  pane.querySelectorAll('[data-sel]').forEach((i) => (i.onchange = () => { const v = i.value; SET[i.dataset.sel] = isNaN(+v) ? v : +v; saveSet(); }));
+  pane.querySelectorAll('[data-ccy]').forEach((i) => (i.onchange = () => { SET.ccy[i.dataset.ccy] = i.checked; saveSet(); }));
+  for (const [id, v] of [['allOn', true], ['allOff', false]]) $(id).onclick = () => { BELLS.forEach((k) => (SET[k] = v)); saveSet(); renderSettings(); };
+  $('pushSw').onchange = async (ev) => {
+    const i = ev.target; i.disabled = true;
+    try { if (i.checked) await enablePush(false); else await disablePush(); } catch (e) { alert('Không đổi được: ' + e.message); }
+    renderSettings(); renderPushBar();
+  };
 }
 
 function checkAlerts() {
@@ -476,9 +448,7 @@ showTab(location.hash.slice(1));
 $('refresh').onclick = refreshAll;
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(S.briefText || ''); $('copy').textContent = '✅ Đã sao chép'; } catch { $('copy').textContent = '⚠️ Không sao chép được'; } setTimeout(() => ($('copy').textContent = '📋 Sao chép bản tin'), 2000); };
 $('bell').onclick = () => { showTab('noti'); $('inbox').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
-$('setBtn').onclick = () => { const sp = $('setPane'), on = sp.hidden; sp.hidden = !on; $('inboxList').hidden = on; $('setBtn').classList.toggle('on', on); if (on) renderSettings(); };
 $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
-$('pushBtn').onclick = async () => { try { await enablePush(false); } catch (e) { alert('Không bật được: ' + e.message); } renderInbox(); renderPushBar(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
 $('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -486,7 +456,29 @@ let NTFY = '', CFG = {};
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const b64ToU8 = (b) => { const p = '='.repeat((4 - (b.length % 4)) % 4), r = atob((b + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(r, (c) => c.charCodeAt(0)); };
-const pushOn = () => localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') === CFG.vapidPublicKey && Notification.permission === 'granted';
+const pushOn = () => 'Notification' in window && !!localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') === CFG.vapidPublicKey && Notification.permission === 'granted';
+// The bot learns about this device, and which bells are on, from the message posted here.
+const PREFS_SENT = 'fp_prefs_sent';
+async function register(sub) {
+  const prefs = JSON.stringify(SET);
+  const r = await fetch(`https://ntfy.sh/${CFG.subsTopic}`, { method: 'POST', body: JSON.stringify({ sub: sub.toJSON(), key: CFG.vapidPublicKey, prefs: SET }) });
+  if (!r.ok) throw Error('máy chủ thông báo không nhận (' + r.status + ')');
+  localStorage.setItem(PREFS_SENT, prefs);
+}
+async function syncPrefs() {
+  if (!pushOn() || !CFG.subsTopic || localStorage.getItem(PREFS_SENT) === JSON.stringify(SET)) return;
+  const note = $('setNote');
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); if (!sub) return;
+    await register(sub);
+    if (note) note.textContent = '✓ Đã lưu. Màn hình khóa áp dụng sau khoảng 10 phút.';
+  } catch { if (note) note.textContent = '⚠️ Chưa gửi được cài đặt cho màn hình khóa, app sẽ thử lại khi mở lần sau.'; }
+}
+async function disablePush() {
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (sub) await sub.unsubscribe(); // the bot drops this device when the push service reports it gone
+  localStorage.removeItem('fp_push_key'); localStorage.removeItem(PREFS_SENT);
+}
 async function enablePush(silent) {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     if (!silent) alert(isIOS && !isStandalone() ? 'Trên iPhone: bấm nút Chia sẻ của Safari → "Thêm vào MH chính", mở Forex Pulse từ Màn hình chính rồi bấm lại nút này.' : 'Trình duyệt này chưa hỗ trợ thông báo đẩy.');
@@ -499,7 +491,7 @@ async function enablePush(silent) {
   let sub = await reg.pushManager.getSubscription();
   if (sub && localStorage.getItem('fp_push_key') !== CFG.vapidPublicKey) { await sub.unsubscribe(); sub = null; }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToU8(CFG.vapidPublicKey) });
-  await fetch(`https://ntfy.sh/${CFG.subsTopic}`, { method: 'POST', body: JSON.stringify({ sub: sub.toJSON(), key: CFG.vapidPublicKey }) });
+  await register(sub);
   localStorage.setItem('fp_push_key', CFG.vapidPublicKey);
   if (!silent) alert('Đã bật thông báo. Trong vài phút bạn sẽ nhận tin "✅ Đã bật thông báo Forex Pulse".');
   return true;
@@ -508,17 +500,16 @@ fetch('data/config.json', { cache: 'no-cache' }).then((r) => r.json()).then((c) 
   CFG = c; NTFY = c.ntfyTopic || '';
   // Server keys changed (or subscription lost): re-register quietly if permission was already given.
   if ('Notification' in window && Notification.permission === 'granted' && localStorage.getItem('fp_push_key') && localStorage.getItem('fp_push_key') !== c.vapidPublicKey) enablePush(true).catch(() => {});
-  renderInbox(); renderPushBar();
+  renderInbox(); renderPushBar(); renderSettings(); syncPrefs();
 }).catch(() => {});
 function renderPushBar() {
   const el = $('pushBar'); if (!el) return;
-  const on = 'Notification' in window && pushOn();
-  el.hidden = false;
-  el.innerHTML = on ? '🔔 Thông báo đẩy đã bật trên máy này' : (isIOS && !isStandalone() ? '<span>📲 iPhone: bấm Chia sẻ → <b>Thêm vào MH chính</b>, mở Forex Pulse từ Màn hình chính rồi bấm <b>Bật thông báo</b>.</span>' : '<span>📲 Nhận báo giá vàng, tin vàng, lịch kinh tế ra màn hình khóa</span>') + `<button class="btn" id="pushBig">${on ? 'Gửi lại đăng ký' : '🔔 Bật thông báo'}</button>`;
-  if (on) el.innerHTML += '<button class="btn" id="pushBig" style="display:none"></button>';
-  const b = $('pushBig'); if (b) b.onclick = async () => { b.disabled = true; try { await enablePush(false); } finally { b.disabled = false; renderInbox(); renderPushBar(); } };
+  const on = pushOn();
+  el.hidden = on; if (on) return;
+  el.innerHTML = (isIOS && !isStandalone() ? '<span>📲 iPhone: bấm Chia sẻ → <b>Thêm vào MH chính</b>, mở Forex Pulse từ Màn hình chính rồi bấm <b>Bật thông báo</b>.</span>' : '<span>📲 Nhận báo giá vàng, tin vàng, lịch kinh tế ra màn hình khóa</span>') + '<button class="btn" id="pushBig">🔔 Bật thông báo</button>';
+  const b = $('pushBig'); b.onclick = async () => { b.disabled = true; try { await enablePush(false); } catch (e) { alert('Không bật được: ' + e.message); } finally { b.disabled = false; renderSettings(); renderPushBar(); } };
 }
-renderInbox();
+renderInbox(); renderSettings();
 document.querySelectorAll('[data-filter]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-filter]').forEach((x) => x.classList.remove('active')); b.classList.add('active'); filter = b.dataset.filter; renderNews(); }));
 
 refreshAll();

@@ -36,10 +36,13 @@ Bollinger không quyết định trạng thái; dải được ghi "co hẹp" kh
 ## Biến động sắp tới (24 giờ)
 Mức nền so biên độ 24 nến H1 đã đóng gần nhất với biên độ trung bình 60 ngày của đúng các giờ đó: dưới 0,8 lần là Thấp, trên 1,2 lần là Cao, còn lại là Vừa. Có tin mức Cao ảnh hưởng vàng trong 24 giờ tới thì tăng một bậc. Biên độ ngày lấy trung vị 20 phiên gần nhất.
 
+## Thông báo
+Các công tắc trong mục Thông báo lưu trên từng máy và được gửi cho bot cùng đăng ký Web Push, nên máy nào chỉ nhận loại đang bật trên máy đó (`readPrefs`, `alertsFor` trong `scripts/push-alerts.mjs`). Đổi công tắc có hiệu lực ở lần bot chạy kế tiếp. Kênh ntfy dùng chung cho mọi người nên không theo công tắc. Quy tắc đánh giá xu hướng nằm ở `site/bias.js`, dùng chung cho trang và bot.
+
 ## Giới hạn
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.
 - Lịch Forex Factory không có số thực tế; nguồn công khai có thể thay đổi định dạng.
-- Thông báo trình duyệt chỉ hoạt động khi trang đang mở.
+- Thông báo màn hình khóa do bot gửi sau mỗi lần cập nhật, nên có thể trễ khoảng 10 phút.
 - Không kết nối MT5, không đặt lệnh. Không phải khuyến nghị đầu tư.
 
 ## Chạy tay
