@@ -106,8 +106,8 @@ async function news() {
       status[name] = `ok (${items.length})`;
     } catch (e) { status[name] = e.message; }
   }));
-  const seen = new Set();
-  const list = all.filter((n) => { const k = n.headline.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
+  const seen = new Set(), oldest = Date.now() / 1000 - 7 * 86400;
+  const list = all.filter((n) => !n.datetime || n.datetime >= oldest).filter((n) => { const k = n.headline.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; })
     .sort((a, b) => (b.datetime || 0) - (a.datetime || 0)).slice(0, 60);
   return { news: list, providers: status };
 }
