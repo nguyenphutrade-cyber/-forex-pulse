@@ -48,7 +48,7 @@ const relevant = (e) => (e.country === "USD" ? ["high", "medium"].includes(imp(e
 
 // Bell settings a device sends with its subscription (same names as SET in site/app.js).
 // They arrive through a public topic, so only known keys and values are kept.
-const DEFAULTS = { price: true, pricePct: 0.5, level: true, levelStep: 25, hilo: true, news: true, event: true, eventImp: "gold", lead60: true, lead15: true, bias: true };
+const DEFAULTS = { price: true, pricePct: 0.5, level: true, levelStep: 25, hilo: true, news: true, event: true, eventImp: "gold", lead60: true, lead15: true, handover: true, bias: true };
 const CHOICES = { pricePct: [0.3, 0.5, 1], levelStep: [10, 25, 50], eventImp: ["high", "gold"] };
 function readPrefs(raw) {
   const p = { ...DEFAULTS, ccy: {} };
@@ -77,6 +77,19 @@ function alertsFor(P, s) {
       title: `${lead === 15 ? "⏰ " + mins + " phút nữa" : "📅 Sắp ra tin"} lúc ${hm(ts)}`,
       message: list.map((e) => `${FLAG[e.country] || ""} ${e.event} · DB ${e.estimate ?? "—"} · Trước ${e.prev ?? "—"}`).join("\n"),
       priority: lead === 15 && high ? 5 : high ? 4 : 3, tags: ["calendar"],
+    });
+  }
+
+  // 1b) Session handover (Asia → Europe, London 08:00, ~14:00/15:00 VN): one heads-up a day if high-impact
+  // gold news is due before 06:00 VN next morning.
+  const londonHour = +new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", hourCycle: "h23" }).format(now);
+  if (londonHour >= 8 && londonHour < 10) {
+    const day = vnDate(now), end = Date.parse(`${day}T06:00:00+07:00`) + 864e5;
+    const strong = (cal.events || []).filter((e) => relevant(e) && imp(e) === "high" && P.ccy[e.country] && e.ts > now && e.ts <= end);
+    if (strong.length) once(P.handover, `handover_${day}`, {
+      title: `🔔 Giao phiên Âu · tối nay có ${strong.length} tin mạnh`,
+      message: strong.map((e) => `${hm(e.ts)} ${FLAG[e.country] || ""} ${e.event} · DB ${e.estimate ?? "—"} · Trước ${e.prev ?? "—"}`).join("\n"),
+      priority: 4, tags: ["warning", "calendar"],
     });
   }
 
