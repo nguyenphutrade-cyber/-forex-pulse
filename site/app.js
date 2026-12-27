@@ -326,7 +326,7 @@ function pushNote(id, type, title, body, url, opts = {}) {
 }
 function renderInbox() {
   const unread = inbox.filter((n) => !n.read).length;
-  $('badge').hidden = !unread; $('badge').textContent = unread > 99 ? '99+' : unread;
+  for (const b of [$('badge'), $('navBadge')]) { b.hidden = !unread; b.textContent = unread > 99 ? '99+' : unread; }
   const list = inbox.filter((n) => inboxFilter === 'all' || n.type === inboxFilter || (inboxFilter === 'price' && n.type === 'bias'));
   $('inboxList').innerHTML = list.length ? list.map((n) => `<div class="nt ${n.read ? '' : 'unread'}"><div class="ic">${ICON[n.type] || '🔔'}</div><div><strong>${esc(n.title)}</strong><p>${esc(n.body)}</p><div class="source">${new Date(n.ts).toLocaleString('vi-VN', { timeZone: TZ, hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}${n.url ? ` · <a target="_blank" rel="noopener" href="${safeUrl(n.url)}">Đọc ↗</a>` : ''}</div></div></div>`).join('') : '<div class="empty">Chưa có thông báo.</div>';
   $('pushBtn').textContent = 'Notification' in window && typeof CFG !== 'undefined' && pushOn() ? '✓ Đã bật thông báo' : '🔔 Bật thông báo';
@@ -461,12 +461,22 @@ function paint(results) {
 }
 async function refreshAll() { $('connection').textContent = '● Đang cập nhật'; const r = await loadData(); paint(r); liveGold(); }
 
+// ---------- bottom menu (phones): one tab at a time; wide screens show every section ----------
+const TABS = [...document.querySelectorAll('[data-go]')].map((b) => b.dataset.go);
+function showTab(tab) {
+  if (!TABS.includes(tab)) tab = 'home';
+  document.querySelectorAll('[data-tab]').forEach((el) => el.classList.toggle('off', !el.dataset.tab.split(' ').includes(tab)));
+  document.querySelectorAll('[data-go]').forEach((b) => { const on = b.dataset.go === tab; b.classList.toggle('on', on); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); });
+  history.replaceState(null, '', tab === 'home' ? location.pathname + location.search : '#' + tab);
+  if (tab === 'cal' && S.calendar.length) renderWeek(); // the day slider can only position itself while visible
+}
+document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { showTab(b.dataset.go); scrollTo(0, 0); }));
+showTab(location.hash.slice(1));
+
 $('refresh').onclick = refreshAll;
 $('copy').onclick = async () => { try { await navigator.clipboard.writeText(S.briefText || ''); $('copy').textContent = '✅ Đã sao chép'; } catch { $('copy').textContent = '⚠️ Không sao chép được'; } setTimeout(() => ($('copy').textContent = '📋 Sao chép bản tin'), 2000); };
-$('bell').onclick = (ev) => { ev.stopPropagation(); const box = $('inbox'); box.hidden = !box.hidden; renderInbox(); };
+$('bell').onclick = () => { showTab('noti'); $('inbox').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); };
 $('setBtn').onclick = () => { const sp = $('setPane'), on = sp.hidden; sp.hidden = !on; $('inboxList').hidden = on; $('setBtn').classList.toggle('on', on); if (on) renderSettings(); };
-$('closeInbox').onclick = () => { $('inbox').hidden = true; };
-document.addEventListener('click', (ev) => { if (!$('inbox').hidden && !$('inbox').contains(ev.target)) $('inbox').hidden = true; });
 $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
 $('pushBtn').onclick = async () => { try { await enablePush(false); } catch (e) { alert('Không bật được: ' + e.message); } renderInbox(); renderPushBar(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
