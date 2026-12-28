@@ -451,7 +451,8 @@ function showTab(tab) {
   showSettings(false);
   if (tab === 'cal' && S.calendar.length) renderWeek(); // the day slider can only position itself while visible
 }
-document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { showTab(b.dataset.go); scrollTo(0, 0); }));
+const toTop = () => { document.querySelector('.wrap').scrollTop = 0; scrollTo(0, 0); }; // phones scroll .wrap, wide screens scroll the page
+document.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { showTab(b.dataset.go); toTop(); }));
 showTab(location.hash.slice(1));
 
 $('refresh').onclick = refreshAll;
@@ -462,7 +463,7 @@ function showSettings(on) {
   $('notiTitle').textContent = on ? 'Cài đặt thông báo' : 'Thông báo vàng';
   $('setBtn').lastElementChild.textContent = on ? 'Xong' : 'Cài đặt'; $('setBtn').classList.toggle('on', on); $('setBtn').setAttribute('aria-expanded', on);
 }
-$('setBtn').onclick = () => { showSettings($('setPane').hidden); scrollTo(0, 0); };
+$('setBtn').onclick = () => { showSettings($('setPane').hidden); toTop(); };
 $('readAll').onclick = () => { inbox.forEach((n) => (n.read = true)); saveInbox(); };
 document.querySelectorAll('[data-nf]').forEach((b) => (b.onclick = () => { document.querySelectorAll('[data-nf]').forEach((x) => x.classList.remove('on')); b.classList.add('on'); inboxFilter = b.dataset.nf; renderInbox(); }));
 $('inboxList').addEventListener('click', () => setTimeout(() => { inbox.forEach((n) => (n.read = true)); saveInbox(); }, 1500));
