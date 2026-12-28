@@ -13,6 +13,7 @@ Trang tin thị trường Forex/vàng tự động, chạy hoàn toàn miễn ph
 | Giá vàng spot XAU/USD | gold-api.com |
 | Đỉnh/đáy ngày, đóng cửa trước | Yahoo Finance GC=F (đã trừ chênh lệch với spot, là ước tính) |
 | Nến M15 (H1, H4 ghép từ M15) cho bộ lọc sideway/trend | Yahoo Finance GC=F (Bollinger đã quy về giá spot) |
+| Nến giây (5, 15, 30 giây, 1 phút) | Giá khớp lệnh hợp đồng vĩnh cửu XAUUSDT, Binance Futures (`site/seconds.js`, chạy ngay trên trình duyệt) |
 | DXY | Yahoo Finance DX-Y.NYB |
 | Lợi suất Mỹ 10 năm | Yahoo Finance ^TNX |
 | Lịch kinh tế Mỹ | Forex Factory weekly JSON feed |
@@ -42,6 +43,7 @@ Các công tắc trong mục Thông báo lưu trên từng máy và được g�
 Đăng ký được lưu ở một Cloudflare Worker nhỏ trong `worker/` (KV, gói miễn phí), vì ntfy.sh chặn yêu cầu gửi từ trang web; địa chỉ của nó đặt ở `PUSH_API` trong `update.yml`. Danh sách máy chỉ bot đọc được, nhờ chữ ký bằng khóa VAPID. Kênh ntfy dùng chung cho mọi người nên không theo công tắc. Quy tắc đánh giá xu hướng nằm ở `site/bias.js`, dùng chung cho trang và bot.
 
 ## Giới hạn
+- Nến giây dùng giá hợp đồng XAUUSDT, có thể lệch vài USD so với giá spot và giá của sàn. Nguồn spot miễn phí (gold-api.com) chỉ đổi giá 30 giây một lần nên không dựng được nến giây.
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.
 - Lịch Forex Factory không có số thực tế; nguồn công khai có thể thay đổi định dạng.
 - Thông báo màn hình khóa do bot gửi sau mỗi lần cập nhật, nên có thể trễ khoảng 10 phút.
