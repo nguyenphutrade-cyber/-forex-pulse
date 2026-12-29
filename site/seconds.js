@@ -2,12 +2,13 @@
 // because the free spot sources only publish a new price every 30 seconds.
 (() => {
   const WS = 'wss://fstream.binance.com/market/ws/xauusdt@aggTrade', REST = 'https://fapi.binance.com/fapi/v1/aggTrades?symbol=XAUUSDT&limit=1000';
-  const BASE = 5000, KEEP = 2 * 3600e3, BACKFILL = 40 * 60e3, MAX_PAGES = 8, STEP = 8, AXIS = 58, FOOT = 20, H = 260;
+  const BASE = 5000, KEEP = 2 * 3600e3, BACKFILL = 40 * 60e3, MAX_PAGES = 8, ZMIN = 3, ZMAX = 28, AXIS = 58, FOOT = 20, H = 260;
   const box = $('secBox'), cv = $('secCv'), info = $('secInfo'), state = $('secState'), back = $('secBack');
   const css = getComputedStyle(document.documentElement), col = (n) => css.getPropertyValue(n).trim();
   const C = { up: col('--green'), down: col('--red'), grid: col('--line'), txt: col('--txt'), muted: col('--muted'), gold: col('--gold'), bg: col('--p') };
   const hms = (t) => new Date(t).toLocaleTimeString('vi-VN', { timeZone: TZ, hour12: false });
   let tf = Number(localStorage.getItem('fp_sec_tf')); if (![5, 15, 30, 60].includes(tf)) tf = 15;
+  let STEP = Math.min(ZMAX, Math.max(ZMIN, Number(localStorage.getItem('fp_sec_zoom')) || 8)); // px per candle
   let bars = [], gaps = []; // 5s candles, plus the stretches we did not see from start to end
   let lastId = 0, lastPx = null, cut = 0, skew = 0;
   let ws = null, live = false, queue = null, lastMsg = 0, retryAt = 0, fails = 0, awaySince = 0;
@@ -110,15 +111,16 @@
       if (off || Math.abs(y - yl) > 13) g.fillText(fmt(p), pw + 5, y);
     }
     g.textAlign = 'center';
-    const every = step * 10;
+    const every = step * [1, 2, 3, 4, 5, 10, 20, 30, 40].find((k) => k * STEP >= 72);
     for (let t = Math.floor(end / every) * every; t > end - n * step; t -= every) { const x = X(t); if (x > 24 && x < pw - 20) g.fillText(hms(t), x, H - 8); }
     // candles
+    const bw = Math.max(2, Math.round(STEP * 0.75));
     for (const c of vis) {
       const x = X(c.t), up = c.c >= c.o; g.fillStyle = up ? C.up : C.down;
       g.fillRect(x - 0.5, Y(c.h), 1, Math.max(1, Y(c.l) - Y(c.h)));
       const top = Y(Math.max(c.o, c.c)), hgt = Math.max(1, Math.abs(Y(c.o) - Y(c.c)));
-      g.fillRect(x - 3, top, 6, hgt);
-      if (up && hgt > 3) { g.fillStyle = C.bg; g.fillRect(x - 2, top + 1, 4, hgt - 2); } // rising candles are hollow, so direction does not rest on red/green alone
+      g.fillRect(x - bw / 2, top, bw, hgt);
+      if (up && hgt > 3 && bw > 3) { g.fillStyle = C.bg; g.fillRect(x - bw / 2 + 1, top + 1, bw - 2, hgt - 2); } // rising candles are hollow, so direction does not rest on red/green alone
     }
     // last price
     if (!off && yl > 0 && yl < ph) {
@@ -133,17 +135,32 @@
     const spot = S.market?.gold; $('secDiff').textContent = spot?.live ? ` Hiện lệch ${sign(lastPx - spot.price)} USD so với giá spot ở trên.` : '';
   }
 
-  // ---------- controls: drag to look back, tap (or hover) to read a candle ----------
+  // ---------- controls: pinch, wheel or buttons to zoom, drag to look back, tap (or hover) to read a candle ----------
   const at = (e) => { const step = tf * 1000, now = Math.floor((Date.now() + skew) / step) * step, x = e.clientX - cv.getBoundingClientRect().left; return now - (Math.round(off) + Math.round((cv.clientWidth - AXIS - 2 - x) / STEP - 0.5)) * step; };
-  let drag = null;
-  cv.onpointerdown = (e) => { drag = { x: e.clientX, off, moved: false }; cv.setPointerCapture(e.pointerId); };
+  const zoomOut = $('secOut'), zoomIn = $('secIn');
+  function zoom(px) {
+    STEP = Math.min(ZMAX, Math.max(ZMIN, px)); localStorage.setItem('fp_sec_zoom', STEP.toFixed(2)); dirty = true;
+    zoomOut.disabled = STEP <= ZMIN; zoomIn.disabled = STEP >= ZMAX;
+  }
+  zoomOut.onclick = () => zoom(STEP / 1.4); zoomIn.onclick = () => zoom(STEP * 1.4); zoom(STEP);
+  cv.addEventListener('wheel', (e) => { if (!e.ctrlKey) return; e.preventDefault(); zoom(STEP * Math.exp(-e.deltaY / 100)); }, { passive: false }); // trackpad pinch
+  cv.addEventListener('touchmove', (e) => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false }); // keep the page still while pinching
+  const fingers = new Map(); let drag = null, pinch = null;
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); };
+  cv.onpointerdown = (e) => {
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); cv.setPointerCapture(e.pointerId);
+    if (fingers.size === 2) { pinch = { d: spread(), step: STEP }; drag = null; } else if (fingers.size === 1) drag = { x: e.clientX, off, moved: false };
+  };
   cv.onpointermove = (e) => {
-    if (drag) { const d = e.clientX - drag.x; if (Math.abs(d) > 6) drag.moved = true; if (drag.moved) { off = Math.max(0, drag.off + d / STEP); sel = null; } }
+    if (fingers.has(e.pointerId)) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch) { if (fingers.size === 2) zoom((pinch.step * spread()) / pinch.d); }
+    else if (drag) { const d = e.clientX - drag.x; if (Math.abs(d) > 6) drag.moved = true; if (drag.moved) { off = Math.max(0, drag.off + d / STEP); sel = null; } }
     else if (e.pointerType === 'mouse') sel = at(e);
     dirty = true;
   };
-  cv.onpointerup = (e) => { if (drag && !drag.moved && e.pointerType !== 'mouse') { const t = at(e); sel = sel === t ? null : t; } drag = null; dirty = true; };
-  cv.onpointercancel = () => { drag = null; };
+  const lift = (e) => { fingers.delete(e.pointerId); if (!fingers.size) pinch = null; drag = null; dirty = true; };
+  cv.onpointerup = (e) => { if (drag && !drag.moved && e.pointerType !== 'mouse') { const t = at(e); sel = sel === t ? null : t; } lift(e); };
+  cv.onpointercancel = lift;
   cv.onpointerleave = (e) => { if (e.pointerType === 'mouse') { sel = null; dirty = true; } };
   back.onclick = () => { off = 0; sel = null; dirty = true; };
   const chips = document.querySelectorAll('[data-sec]');
