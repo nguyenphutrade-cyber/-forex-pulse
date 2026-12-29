@@ -44,6 +44,7 @@ Các công tắc trong mục Thông báo lưu trên từng máy và được g�
 
 ## Giới hạn
 - Nến giây dùng giá hợp đồng XAUUSDT, có thể lệch vài USD so với giá spot và giá của sàn. Nguồn spot miễn phí (gold-api.com) chỉ đổi giá 30 giây một lần nên không dựng được nến giây.
+- BB(20, 2) và MACD(12, 26, 9) trên nến giây tính theo giá đóng, gồm cả nến đang chạy, nên giá trị ở nến cuối còn thay đổi. Mất kết nối làm thiếu nến thì chỉ báo tính lại từ đầu.
 - Không phải dữ liệu tick của sàn; lịch GitHub Actions có thể trễ vài phút.
 - Lịch Forex Factory không có số thực tế; nguồn công khai có thể thay đổi định dạng.
 - Thông báo màn hình khóa do bot gửi sau mỗi lần cập nhật, nên có thể trễ khoảng 10 phút.
